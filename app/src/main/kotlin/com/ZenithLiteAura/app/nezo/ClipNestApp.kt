@@ -7,6 +7,7 @@ import com.ZenithLiteAura.app.nezo.platform.MonitorService
 import com.ZenithLiteAura.app.nezo.platform.Notifier
 import com.ZenithLiteAura.app.nezo.platform.PlatformBridge
 import com.ZenithLiteAura.app.nezo.platform.PlatformLog
+import com.ZenithLiteAura.app.nezo.platform.diag.LogCollector
 import com.ZenithLiteAura.app.nezo.platform.shizuku.ShizukuClipClient
 import com.ZenithLiteAura.app.nezo.platform.update.UpdateChecker
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +43,10 @@ class ClipNestApp : Application() {
 
         PlatformLog.info("Nezo启动 · 服务运行=${runCatching { MonitorService.isRunning(this) }.getOrDefault(false)}")
 
+        // 若上次退出前还在「日志与诊断」采集：自动恢复（只收恢复之后的新日志）
+        runCatching { LogCollector.loadPersisted(this) }
+            .onFailure { PlatformLog.warn("恢复日志采集失败：${it.message}") }
+
         // Shizuku 后台剪贴板：先注册 binder 就绪/断开监听，再按设置尝试连接。
         // 没装 / 没运行 / 没授权 / Android 17 官方 bug 都只落一条状态，不影响应用内监听。
         runCatching { ShizukuClipClient.init(this) }
@@ -49,6 +54,10 @@ class ClipNestApp : Application() {
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             runCatching { ShizukuClipClient.sync(this) }
         }, 800L)
+
+        // 公告：启动 3 秒后并发拉 3 个源（取 updatedAt 最新；失败静默，不打扰启动）
+        runCatching { PlatformBridge.startAnnouncementCheck(this) }
+            .onFailure { PlatformLog.warn("启动公告检查失败：${it.message}") }
 
         // 自动检查更新：先把上次结果读出来给 UI，再延迟 4s 请求 GitHub（manual=false，24h 内不重复请求）。
         // 全过程在 IO 协程里，失败只落 UpdateState.error，不影响启动。

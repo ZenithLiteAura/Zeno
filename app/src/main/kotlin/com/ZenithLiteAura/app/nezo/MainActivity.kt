@@ -38,7 +38,8 @@ class MainActivity : ComponentActivity() {
             captureText = { text -> ClipRepo.captureText(text, source = "manual") },
             captureClipboard = {
                 val result = com.ZenithLiteAura.app.nezo.platform.CaptureEngine.captureClipboard(this, source = "manual")
-                toast(if (result == null) "剪贴板里没有可收录的内容" else "已收录 · ${result.item?.author ?: ""}")
+                // 前台不弹「已收录」提示（用户要求），只提示失败
+                if (result == null) toast("剪贴板里没有可收录的内容")
             },
             preview = { text -> ClipRepo.preview(text) },
             updateSettings = { mutate: (AppSettings) -> AppSettings ->

@@ -1,4 +1,4 @@
-plugins {
+﻿plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
@@ -11,12 +11,12 @@ android {
         applicationId = "com.ZenithLiteAura.app.nezo"
         minSdk = 26
         targetSdk = 37
-        versionCode = 14
-        versionName = "1.2.7"
+        versionCode = 23
+        versionName = "2.9.2"
     }
 
     signingConfigs {
-        // 本仓库自带签名文件：debug / release 同签名，便于 adb install -r 覆盖安装
+        // 鏈粨搴撹嚜甯︾鍚嶆枃浠讹細debug / release 鍚岀鍚嶏紝渚夸簬 adb install -r 瑕嗙洊瀹夎
         create("clipnest") {
             storeFile = rootProject.file("clipnest-release.jks")
             storePassword = "clipnest123"
@@ -44,12 +44,12 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
-        // Shizuku UserService 的 AIDL 需要显式打开（AGP 8+ 默认关闭）
+        // Shizuku UserService 鐨?AIDL 闇€瑕佹樉寮忔墦寮€锛圓GP 8+ 榛樿鍏抽棴锛?
         aidl = true
     }
 
-    // 本机 AGP 9.2.1 的 lintVitalAnalyzeRelease 会内部崩溃（AsyncExecutionService 为 null，与项目代码无关），
-    // 发布构建不跑 lint vital；需要 lint 时单独 `gradlew :app:lintDebug`。
+    // 鏈満 AGP 9.2.1 鐨?lintVitalAnalyzeRelease 浼氬唴閮ㄥ穿婧冿紙AsyncExecutionService 涓?null锛屼笌椤圭洰浠ｇ爜鏃犲叧锛夛紝
+    // 鍙戝竷鏋勫缓涓嶈窇 lint vital锛涢渶瑕?lint 鏃跺崟鐙?`gradlew :app:lintDebug`銆?
     lint {
         checkReleaseBuilds = false
         abortOnError = false
@@ -81,7 +81,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.kotlinx.coroutines.android)
 
-    // 小米风格组件库（与 NexioSchedule 同源）
+    // 灏忕背椋庢牸缁勪欢搴擄紙涓?NexioSchedule 鍚屾簮锛?
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)
     implementation(libs.miuix.icons)
@@ -90,13 +90,17 @@ dependencies {
 
     implementation(libs.gson)
 
-    // Shizuku：真·后台剪贴板监听（UserService 跑在 shell 进程）
+    // Shizuku锛氱湡路鍚庡彴鍓创鏉跨洃鍚紙UserService 璺戝湪 shell 杩涚▼锛?
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     implementation(libs.shizuku.aidl)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 
-    // 纯 JVM 单测（下载工具类等）
+    // 绾?JVM 鍗曟祴锛堜笅杞藉伐鍏风被绛夛級
     testImplementation("junit:junit:4.13.2")
 }
+
+
+
+

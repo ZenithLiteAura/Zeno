@@ -77,7 +77,7 @@ object ShizukuClipClient {
     private val STATUS_CONNECTED = Status(State.CONNECTED, "已连接 · 离开Nezo也能收录")
 
     /** Exec 模式（Shizuku.newProcess 起 ClipProbe 子进程）：Android 17 上替代 UserService */
-    private val STATUS_CONNECTED_EXEC = Status(State.CONNECTED, "已连接 · 离开Nezo也能收录（Exec 模式）")
+    private val STATUS_CONNECTED_EXEC = Status(State.CONNECTED, "已连接 · Exec 模式（离开Nezo也能收录）")
 
     /** root 启动的 Shizuku：连得上但读不到剪贴板（实测 uid=0 + 包归属校验不匹配） */
     private val STATUS_ROOT_UNSUPPORTED = Status(
@@ -119,6 +119,10 @@ object ShizukuClipClient {
     /** UserService 被系统回收的次数：>=2 时优先 Exec 模式 */
     @Volatile
     private var userServiceRecycledCount = 0
+
+    /** Exec 也起不来：置位后不再重连、不再刷状态/气泡 */
+    @Volatile
+    private var execUnsupported = false
 
     private val isMainThread: Boolean
         get() = Looper.myLooper() == Looper.getMainLooper()
@@ -178,6 +182,10 @@ object ShizukuClipClient {
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
+            if (execUnsupported) {
+                updateStatus(Status(State.ERROR, "该机型不支持后台监听，请用 Magisk 模块"))
+                return
+            }
             connected = false
             binding = false
             watcher = null
@@ -202,7 +210,18 @@ object ShizukuClipClient {
                         "（Shizuku.newProcess + ClipProbe，Android 17 上的替代方案）",
                 )
                 val ctx = appContext
-                if (ctx != null && preferExecMonitor() && tryStartExecMode(ctx)) return
+                if (ctx != null && preferExecMonitor()) {
+                    if (tryStartExecMode(ctx)) return
+                    // Exec 也起不来：明确告知用户这台机器没法后台监听
+                    updateStatus(
+                        Status(
+                            State.ERROR,
+                            "该机型不支持后台监听，请用 Magisk 模块（Exec 启动失败：${
+                                ShizukuExecMonitor.lastStartError.ifBlank { "未知原因" }
+                            }）",
+                        )
+                    )
+                }
             }
             scheduleRetry()
         }
@@ -302,7 +321,11 @@ object ShizukuClipClient {
                     remoteUid = -1
                     rootModeClipSeen = false
                     lastError = "Shizuku 服务已停止"
-                    updateStatus(Status(State.ERROR, "Shizuku 服务已停止/断开 · 请重新启动 Shizuku"))
+                    if (execUnsupported) {
+                        updateStatus(Status(State.ERROR, "该机型不支持后台监听，请用 Magisk 模块"))
+                    } else {
+                        updateStatus(Status(State.ERROR, "Shizuku 服务已停止/断开 · 请重新启动 Shizuku"))
+                    }
                     PlatformLog.warn("Shizuku binder 断开（服务停止或被系统杀）")
                 }
             }
@@ -339,15 +362,21 @@ object ShizukuClipClient {
 
     /** 尝试切到 Exec 模式（成功则更新状态并返回 true） */
     private fun tryStartExecMode(context: Context): Boolean {
+        if (execUnsupported) return false
         if (!ShizukuExecMonitor.canRun()) return false
         val started = ShizukuExecMonitor.start(context)
         if (started) {
             // Exec 已接手，解掉可能存在的 UserService，避免两条通路重复收录
+            execUnsupported = false
             runCatching { unbindUserServiceQuietly() }
             updateStatus(STATUS_CONNECTED_EXEC)
-            PlatformLog.info("已切换到 Exec 后台监听（Shizuku.newProcess + ClipProbe，替代 UserService）")
+            PlatformLog.info("已切换到 Exec 模式（Shizuku.newProcess + ClipProbe，替代 UserService）")
         } else {
-            PlatformLog.warn("Exec 后台监听启动失败，回退 UserService 方案")
+            execUnsupported = true
+            PlatformLog.warn(
+                "Exec 后台监听启动失败（原因：${ShizukuExecMonitor.lastStartError.ifBlank { "未知" }}），停止重连",
+            )
+            updateStatus(Status(State.ERROR, "该机型不支持后台监听，请用 Magisk 模块"))
         }
         return started
     }
@@ -437,6 +466,7 @@ object ShizukuClipClient {
     fun enable(activity: Activity): Boolean {
         val context = activity.applicationContext
         init(context)
+        execUnsupported = false
         runCatching { ClipRepo.updateSettings { it.copy(shizukuMonitor = true) } }
 
         val current = detect(context)
@@ -486,6 +516,7 @@ object ShizukuClipClient {
 
     /** 用户关掉开关：写入设置、解绑 UserService */
     fun disable() {
+        execUnsupported = false
         runCatching { ClipRepo.updateSettings { it.copy(shizukuMonitor = false) } }
         stop()
         userServiceRecycledCount = 0
@@ -590,6 +621,7 @@ object ShizukuClipClient {
     // ── 内部 ──────────────────────────────────────────────────────────────
 
     private fun detect(context: Context): Status {
+        if (execUnsupported) return Status(State.ERROR, "该机型不支持后台监听，请用 Magisk 模块")
         if (ShizukuExecMonitor.isRunning) return STATUS_CONNECTED_EXEC
         if (connected) {
             return if (remoteUid == 0 && !rootModeClipSeen) STATUS_ROOT_UNSUPPORTED else STATUS_CONNECTED
@@ -699,16 +731,34 @@ object ShizukuClipClient {
     }
 
     private fun scheduleRetry() {
+        if (execUnsupported) {
+            updateStatus(Status(State.ERROR, "该机型不支持后台监听，请用 Magisk 模块"))
+            return
+        }
         val context = appContext ?: return
         if (!wantShizuku()) return
         // 能走 Exec 就别再重试 UserService 了
-        if (preferExecMonitor() && tryStartExecMode(context)) return
+        if (preferExecMonitor()) {
+            if (tryStartExecMode(context)) return
+            updateStatus(
+                Status(
+                    State.ERROR,
+                    "该机型不支持后台监听，请用 Magisk 模块（Exec 启动失败：${
+                        ShizukuExecMonitor.lastStartError.ifBlank { "未知原因" }
+                    }）",
+                )
+            )
+        }
         if (retryCount >= RETRY_LIMIT) {
             PlatformLog.warn("Shizuku 重连已达上限（$RETRY_LIMIT 次），保持降级")
             updateStatus(
                 Status(
                     State.ERROR,
-                    "连接不稳定（已重试 $RETRY_LIMIT 次）· 请确认 Shizuku 是「无线调试」启动，且未被系统限制后台",
+                    if (preferExecMonitor()) {
+                        "该机型不支持后台监听，请用 Magisk 模块（UserService 反复被回收）"
+                    } else {
+                        "连接不稳定（已重试 $RETRY_LIMIT 次）· 请确认 Shizuku 是「无线调试」启动，且未被系统限制后台"
+                    },
                 )
             )
             return

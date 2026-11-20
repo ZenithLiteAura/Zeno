@@ -57,6 +57,10 @@ internal object ShizukuExecMonitor {
     @Volatile
     var onReady: (() -> Unit)? = null
 
+    /** 最近一次启动失败的原因（客户端用来写明确的「该机型不支持」状态） */
+    @Volatile
+    var lastStartError: String = ""
+
     /** 监督线程退出（非用户主动 stop 时给出原因） */
     @Volatile
     var onStopped: ((String) -> Unit)? = null
@@ -70,12 +74,19 @@ internal object ShizukuExecMonitor {
     @Synchronized
     fun start(context: Context): Boolean {
         if (running) return true
-        if (!canRun()) {
+        lastStartError = ""
+        if (!ShizukuShell.canRun()) {
+            lastStartError = "Shizuku 未运行或未授权"
             PlatformLog.info("Exec 监听未启动：Shizuku 未运行或未授权")
+            return false
+        }
+        if (!canRun()) {
+            lastStartError = "Shizuku 以 root 运行（uid=0 读剪贴板会清空剪贴板）"
             return false
         }
         val apk = runCatching { context.applicationContext?.applicationInfo?.sourceDir }.getOrNull()
         if (apk.isNullOrBlank()) {
+            lastStartError = "拿不到 APK 路径"
             PlatformLog.warn("Exec 监听未启动：拿不到 APK 路径")
             return false
         }
@@ -270,48 +281,12 @@ internal object ShizukuExecMonitor {
         return "CLASSPATH=$quotedApk /system/bin/app_process /system/bin $PROBE_CLASS --watch $WATCH_INTERVAL_MS"
     }
 
-    /**
-     * 反射调用 `Shizuku.newProcess(String[] cmd, String[] env, String dir)`。
-     * Shizuku 13.x 里它是 `private static`，返回 `ShizukuRemoteProcess extends Process`。
-     * 先试 public 重载（将来版本若公开），再试 `getDeclaredMethod` + `isAccessible = true`（Nexio 同款）。
-     */
+    /** 起 shell 进程：优先反射 Shizuku.newProcess，失败自动走 AIDL（ShizukuShell 内部处理） */
     private fun newProcessReflect(command: String): java.lang.Process? {
-        val args = arrayOf("sh", "-c", command)
-
-        runCatching {
-            val method = Shizuku::class.java.getMethod(
-                "newProcess",
-                Array<String>::class.java,
-                Array<String>::class.java,
-                String::class.java,
-            )
-            val started = method.invoke(null, args, null, null) as? java.lang.Process
-            if (started != null) {
-                PlatformLog.info("Shizuku.newProcess（public）调用成功")
-                return started
-            }
-        }.onFailure {
-            Log.i(TAG, "newProcess(public) 不可用：${it.javaClass.simpleName}: ${it.message}")
+        val started = ShizukuShell.newProcess(arrayOf("sh", "-c", command))
+        if (started == null) {
+            lastStartError = "Shizuku.newProcess 反射与 AIDL 均不可用"
         }
-
-        runCatching {
-            val method = Shizuku::class.java.getDeclaredMethod(
-                "newProcess",
-                Array<String>::class.java,
-                Array<String>::class.java,
-                String::class.java,
-            )
-            method.isAccessible = true
-            val started = method.invoke(null, args, null, null) as? java.lang.Process
-            if (started != null) {
-                PlatformLog.info("Shizuku.newProcess（private 反射）调用成功")
-                return started
-            }
-        }.onFailure {
-            PlatformLog.warn("Shizuku.newProcess 反射失败：${it.javaClass.simpleName}: ${it.message}")
-            Log.w(TAG, "newProcess(private) 反射失败", it)
-        }
-
-        return null
+        return started
     }
 }

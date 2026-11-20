@@ -40,6 +40,7 @@ import com.ZenithLiteAura.app.nezo.ui.UiActions
 import com.ZenithLiteAura.app.nezo.ui.common.RemoteImage
 import com.ZenithLiteAura.app.nezo.ui.formatBytes
 import com.ZenithLiteAura.app.nezo.ui.pageContentPadding
+import com.ZenithLiteAura.app.nezo.ui.rememberPageListState
 import com.ZenithLiteAura.app.nezo.ui.settings.SettingsOptionRow
 import com.clipnest.core.AppSettings
 import com.clipnest.core.platform.MediaQuality
@@ -100,6 +101,7 @@ fun DownloadPage(
     }
 
     LazyColumn(
+        state = rememberPageListState(),
         modifier = modifier
             .fillMaxSize()
             .overScrollVertical()

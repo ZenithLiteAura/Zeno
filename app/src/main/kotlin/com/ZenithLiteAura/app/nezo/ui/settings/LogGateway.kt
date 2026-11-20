@@ -37,7 +37,39 @@ object LogGateway {
     fun exportLines(): List<String> = LogCollector.exportLines()
 
     fun exportTo(context: Context, uri: Uri): Boolean = LogCollector.exportTo(context, uri)
+
+    /** 只切换「显示/采集过滤级别」，不重启采集。 */
+    fun setMinLevel(level: String) {
+        LogCollector.setMinLevel(level)
+    }
+
+    /** 采集是否在跑（进入页面时据此显示「开始采集」还是「停止」）。 */
+    fun isRunning(): Boolean = LogCollector.isRunning()
+
+    /** 恢复上次会话落盘的日志（进入页面时调用一次）。 */
+    fun loadPersisted(context: Context) {
+        LogCollector.loadPersisted(context)
+    }
+
+    // ── 历史记录（直连 LogCollector.histories / deleteHistory / readHistory） ──
+
+    fun histories(context: Context): List<LogHistoryItem> =
+        LogCollector.histories(context).map {
+            LogHistoryItem(id = it.id, name = it.name, timeMs = it.timeMs, lines = it.lines)
+        }
+
+    fun deleteHistory(context: Context, id: String): Boolean = LogCollector.deleteHistory(context, id)
+
+    fun readHistory(context: Context, id: String): List<String> = LogCollector.readHistory(context, id)
 }
+
+/** 一次历史会话（name 形如「11-19 13:05 · 系统 · 320 条」）。 */
+data class LogHistoryItem(
+    val id: String,
+    val name: String,
+    val timeMs: Long,
+    val lines: Int,
+)
 
 /** 组合期读取实时日志。 */
 @Composable

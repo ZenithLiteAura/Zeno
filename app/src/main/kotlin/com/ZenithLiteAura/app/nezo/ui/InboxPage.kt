@@ -1,6 +1,7 @@
 package com.ZenithLiteAura.app.nezo.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +46,7 @@ import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
 import top.yukonga.miuix.kmp.icon.extended.Forward
 import top.yukonga.miuix.kmp.icon.extended.ListView
+import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -87,6 +89,10 @@ fun InboxPage(
     onOpenUrl: (ClipItem) -> Unit,
     onDownload: (ClipItem) -> Unit = {},
     onOpenDownload: () -> Unit = {},
+    selectionMode: Boolean = false,
+    selectedIds: Set<String> = emptySet(),
+    onLongPressItem: (ClipItem) -> Unit = {},
+    onToggleSelect: (ClipItem) -> Unit = {},
 ) {
     val filter = if (starredOnly) STARRED else platform
 
@@ -171,6 +177,7 @@ fun InboxPage(
         }
 
         LazyColumn(
+            state = rememberPageListState(),
             modifier = Modifier
                 .fillMaxSize()
                 .overScrollVertical()
@@ -193,7 +200,11 @@ fun InboxPage(
                         ClipCard(
                             item = entry.item,
                             isNew = newIds.contains(entry.item.id),
+                            selectionMode = selectionMode,
+                            selected = selectedIds.contains(entry.item.id),
                             onOpen = { onOpen(entry.item) },
+                            onLongPress = { onLongPressItem(entry.item) },
+                            onToggleSelect = { onToggleSelect(entry.item) },
                             onStar = { onStar(entry.item) },
                             onCopy = { onCopy(entry.item) },
                             onOpenUrl = { onOpenUrl(entry.item) },
@@ -311,6 +322,10 @@ fun ClipCard(
     onCopy: () -> Unit,
     onOpenUrl: () -> Unit,
     onDownload: () -> Unit,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongPress: () -> Unit = {},
+    onToggleSelect: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val cs = MiuixTheme.colorScheme
@@ -318,9 +333,18 @@ fun ClipCard(
     val downloadable = canDownload(item)
 
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (selected) {
+                    Modifier.border(2.dp, cs.primary, RoundedCornerShape(20.dp))
+                } else {
+                    Modifier
+                },
+            ),
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        onClick = onOpen,
+        onClick = { if (selectionMode) onToggleSelect() else onOpen() },
+        onLongPress = onLongPress,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -362,6 +386,16 @@ fun ClipCard(
                 val badge = if (failed) warningTagColors() else TagColors(cs.primaryContainer, cs.onPrimaryContainer)
                 Spacer(Modifier.width(6.dp))
                 TagText(if (failed) "校验未通过" else "已下载", badge.container, badge.content)
+            }
+            // 多选勾选角标
+            if (selectionMode) {
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = MiuixIcons.Ok,
+                    contentDescription = if (selected) "已选中" else null,
+                    modifier = Modifier.size(16.dp),
+                    tint = if (selected) cs.primary else cs.onSurfaceVariantSummary.copy(alpha = 0.35f),
+                )
             }
         }
         Box(Modifier.height(8.dp))

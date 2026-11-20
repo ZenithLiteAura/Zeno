@@ -86,6 +86,7 @@ fun SettingsPage(
     }
 
     LazyColumn(
+        state = rememberPageListState(),
         modifier = Modifier
             .fillMaxSize()
             .overScrollVertical()
@@ -264,6 +265,14 @@ fun SettingsPage(
                     title = "日志与诊断",
                     onClick = { navigate(SettingsRoute.Logs) },
                 )
+                // 解锁后才会出现（入口：版本信息行连点 7 次）
+                if (com.ZenithLiteAura.app.nezo.platform.dev.DevTools.isUnlocked(context)) {
+                    SettingsNavRow(
+                        icon = MiuixIcons.Tune,
+                        title = "开发者选项",
+                        onClick = { navigate(SettingsRoute.Developer) },
+                    )
+                }
             }
         }
 

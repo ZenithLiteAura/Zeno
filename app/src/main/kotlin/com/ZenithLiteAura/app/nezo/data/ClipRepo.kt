@@ -10,6 +10,7 @@ import com.clipnest.core.Exporter
 import com.clipnest.core.ItemStore
 import com.clipnest.core.ItemsChangeKind
 import com.clipnest.core.RuleEngine
+import com.ZenithLiteAura.app.nezo.platform.OwnLogFilter
 import com.ZenithLiteAura.app.nezo.platform.PlatformLog
 import com.clipnest.core.SettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,6 +105,11 @@ object ClipRepo {
 
     /** 识别并收录一段文本；未命中返回 null，命中返回结果（调用方负责提示） */
     fun captureText(text: String, source: String = "clipboard"): CaptureResult? {
+        // 兜底：直接调用方（非 CaptureEngine）也不把自家日志当可收录内容
+        if (OwnLogFilter.isOwnLogText(text)) {
+            PlatformLog.info("忽略日志文本（source=$source）：不当作可收录内容")
+            return null
+        }
         engine.rules().forEach { rule ->
             // 引擎内部的规则状态以 engine 为准，改启用状态时同步
         }

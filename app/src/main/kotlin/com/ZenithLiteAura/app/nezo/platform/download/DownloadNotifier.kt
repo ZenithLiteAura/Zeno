@@ -12,7 +12,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
 import com.ZenithLiteAura.app.nezo.MainActivity
 import com.ZenithLiteAura.app.nezo.R
+import com.ZenithLiteAura.app.nezo.platform.DownloadToast
 import com.ZenithLiteAura.app.nezo.platform.Notifier
+import com.ZenithLiteAura.app.nezo.platform.PlatformLog
 
 /**
  * 下载通知：
@@ -25,6 +27,9 @@ internal object DownloadNotifier {
     const val CHANNEL_RESULT = "nezo.download.result"
 
     const val PROGRESS_NOTIFICATION_ID = 4101
+
+    /** 结果通知固定 ID：不随任务变化，避免不同任务各占一条 → 反复闪烁/叠通知 */
+    const val RESULT_NOTIFICATION_ID = 4102
 
     private const val REQ_CANCEL = 4201
     private const val REQ_OPEN_APP = 4202
@@ -99,6 +104,7 @@ internal object DownloadNotifier {
             .setContentIntent(openAppIntent)
             .setOngoing(true)
             .setSilent(true)
+            .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
@@ -117,8 +123,22 @@ internal object DownloadNotifier {
     /** 任务收尾（完成/失败）时的结果通知；取消不发通知 */
     fun notifyResult(context: Context, job: DownloadJob) {
         when (job.state) {
-            DownloadState.DONE -> notifyDone(context, job)
-            DownloadState.FAILED -> notifyFailed(context, job)
+            DownloadState.DONE -> {
+                val title = job.title.ifBlank { "抖音作品" }
+                // 顶部滑下提示条（用户要求「从最上面弹下来」）
+                runCatching { DownloadToast.showDone(context, title) }
+                    .onFailure { PlatformLog.warn("下载完成提示失败：${it.message}") }
+                notifyDone(context, job)
+            }
+
+            DownloadState.FAILED -> {
+                val title = job.title.ifBlank { "抖音作品" }
+                val reason = job.error.ifBlank { "下载失败，请重试" }
+                runCatching { DownloadToast.showFailed(context, title, reason) }
+                    .onFailure { PlatformLog.warn("下载失败提示失败：${it.message}") }
+                notifyFailed(context, job)
+            }
+
             else -> Unit
         }
     }
@@ -143,9 +163,10 @@ internal object DownloadNotifier {
             .setContentIntent(target)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .build()
-        Notifier.safeNotify(context, resultId(job, 1), notification)
+        Notifier.safeNotify(context, RESULT_NOTIFICATION_ID, notification)
     }
 
     private fun notifyFailed(context: Context, job: DownloadJob) {
@@ -168,6 +189,7 @@ internal object DownloadNotifier {
             .setContentIntent(openAppIntent(context))
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .addAction(R.drawable.ic_stat_clipnest, "重试", retryIntent)
 
@@ -189,7 +211,7 @@ internal object DownloadNotifier {
             }
         }
 
-        Notifier.safeNotify(context, resultId(job, 2), builder.build())
+        Notifier.safeNotify(context, RESULT_NOTIFICATION_ID, builder.build())
     }
 
     /** 作品原链接（失败兜底用）：图文走 note，视频走 video */
@@ -221,9 +243,6 @@ internal object DownloadNotifier {
         },
         pendingFlags(),
     )
-
-    private fun resultId(job: DownloadJob, kind: Int): Int =
-        5000 + kind * 1000 + (job.id.hashCode() and 0x03FF)
 
     private fun pendingFlags(): Int =
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +54,20 @@ fun dockContentBottomPadding(): Dp = 56.dp + bottomFloatingPadding() + 12.dp
  * 页面统一读它来调节底部留白，避免 dock 隐藏后还空一条。
  */
 val LocalDockVisible = staticCompositionLocalOf { true }
+
+/**
+ * 页面级 LazyListState：由 `ClipHomeScreen` 按页面 hoist 后提供，
+ * 切换页面再回来时滚动位置保留（进程被杀后 remember 失效自然回顶部）。
+ * 页面侧用 [rememberPageListState] 取；没有宿主提供时退回页面自己的 remember。
+ */
+val LocalPageListState = staticCompositionLocalOf<LazyListState?> { null }
+
+/** 取当前页面 hoist 的列表状态；没有就自己建一个。 */
+@Composable
+fun rememberPageListState(): LazyListState {
+    val provided = LocalPageListState.current
+    return provided ?: rememberLazyListState()
+}
 
 /**
  * 页面列表的统一 contentPadding：

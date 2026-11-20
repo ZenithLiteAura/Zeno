@@ -199,6 +199,7 @@ class ShizukuClipService : IClipWatcher.Stub {
         if (polling) return
         polling = true
         val t = Thread({
+          try {
             Log.i(TAG, "启动剪贴板轮询兜底（800ms）")
             var tick = 0
             var nullNoticeShown = false
@@ -207,7 +208,8 @@ class ShizukuClipService : IClipWatcher.Stub {
                     .exceptionOrNull()
                     ?.let { Log.w(TAG, "轮询异常：${it.javaClass.simpleName}: ${it.message}") }
 
-                if (!nullNoticeShown && clipboard?.primaryClip == null) {
+                val nullProbe = runCatching { clipboard?.primaryClip }.getOrNull()
+                if (!nullNoticeShown && nullProbe == null) {
                     nullNoticeShown = true
                     Log.w(
                         TAG,
@@ -225,6 +227,10 @@ class ShizukuClipService : IClipWatcher.Stub {
                 runCatching { Thread.sleep(DIAG_CLIP_RETRY_MS) }
             }
             Log.i(TAG, "剪贴板轮询已退出")
+          } catch (t: Throwable) {
+            // 轮询线程绝不能让异常逃逸（逃逸 = FATAL，进程崩）
+            Log.e(TAG, "轮询线程异常退出", t)
+          }
         }, "NezoClipPoll")
         t.isDaemon = true
         pollThread = t

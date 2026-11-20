@@ -16,7 +16,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import top.yukonga.miuix.kmp.icon.extended.Close
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Button
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -30,6 +44,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.ZenithLiteAura.app.nezo.ui.settings.DeveloperPage
+import com.ZenithLiteAura.app.nezo.ui.announce.AnnouncementDialog
+import com.ZenithLiteAura.app.nezo.platform.PlatformBridge
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,8 +121,14 @@ fun ClipHomeScreen(
     // 下载列表：独立二级页
     var showDownloadList by remember { mutableStateOf(false) }
 
+    // 主页长按多选
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val announcement by PlatformBridge.announcementFlow.collectAsState()
 
     fun showToast(message: String) {
         if (message.isBlank()) return
@@ -114,9 +138,9 @@ fun ClipHomeScreen(
     LaunchedEffect(lastCaptured?.id) {
         val captured = lastCaptured ?: return@LaunchedEffect
         if (captured.id == lastSeenCaptured) return@LaunchedEffect
+        // 前台不弹任何提示（用户要求）：只在列表里高亮新增项
         lastSeenCaptured = captured.id
         newIds = newIds + captured.id
-        showToast("已收录 · " + captured.author.ifBlank { captured.platformName.ifBlank { "新内容" } })
         delay(2400)
         newIds = newIds - captured.id
     }
@@ -140,8 +164,8 @@ fun ClipHomeScreen(
         else -> NezoScreen.Settings
     }
 
-    // doll 显隐：只有主页 / 下载两个一级页显示
-    val dockVisible = screen.isPrimary
+    // doll 显隐：只有主页 / 下载两个一级页显示；多选时隐藏
+    val dockVisible = screen.isPrimary && !selectionMode
 
     // 左上角返回箭头：只给「设置 / 设置二级 / 下载列表 / 识别规则」这些非一级 tab 的页面
     val showBack = screen == NezoScreen.DownloadList ||
@@ -168,7 +192,34 @@ fun ClipHomeScreen(
         }
     }
 
-    BackHandler(enabled = handleBack) { goBack() }
+    BackHandler(enabled = selectionMode || handleBack) {
+        if (selectionMode) {
+            selectionMode = false
+            selectedIds = emptySet()
+        } else {
+            goBack()
+        }
+    }
+
+    // 页面滚动位置 hoist：切页保留；进程被杀后 remember 失效自然回顶部
+    val homeListState = remember { LazyListState() }
+    val downloadListState = remember { LazyListState() }
+    val settingsHubListState = remember { LazyListState() }
+    val settingsSubStates = remember { mutableMapOf<SettingsRoute, LazyListState>() }
+
+    /**
+     * 按「目标页面」取列表状态。
+     *
+     * 必须按 AnimatedContent 的 target 取，而不是当前 screen：过渡期间旧页 + 新页会同时在场，
+     * 如果两者共用同一个 LazyListState，会出现测量/滚动异常（首次进下载页滚不动就是这个）。
+     */
+    fun listStateFor(target: NezoScreen): LazyListState? = when (target) {
+        NezoScreen.Home -> homeListState
+        NezoScreen.Download -> downloadListState
+        NezoScreen.Settings -> settingsHubListState
+        NezoScreen.SettingsSub -> settingsSubStates.getOrPut(settingsRoute) { LazyListState() }
+        else -> null
+    }
 
     val screenTitle = when (screen) {
         NezoScreen.Home -> "主页"
@@ -216,15 +267,105 @@ fun ClipHomeScreen(
         }
     }
 
+    // ── 多选批量操作 ────────────────────────────────────────────
+    val selectedItems = items.filter { selectedIds.contains(it.id) }
+
+    fun exitSelection() {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
+
+    fun toggleSelect(id: String) {
+        selectedIds = if (selectedIds.contains(id)) selectedIds - id else selectedIds + id
+    }
+
+    // 选中项被删除/清空后自动收缩
+    LaunchedEffect(items) {
+        val existing = items.map { it.id }.toSet()
+        if (selectedIds.any { it !in existing }) selectedIds = selectedIds.intersect(existing)
+    }
+
+    fun batchStar() {
+        val ids = selectedItems.map { it.id }
+        if (ids.isEmpty()) return
+        ids.forEach { actions.setStar(it, true) }
+        showToast("已收藏 ${ids.size} 条")
+        exitSelection()
+    }
+
+    fun batchDelete() {
+        val ids = selectedItems.map { it.id }
+        if (ids.isEmpty()) return
+        confirm = ConfirmState(
+            title = "删除选中的 ${ids.size} 条？",
+            desc = "会被永久删除，不可撤销。",
+            confirmLabel = "删除",
+            danger = true,
+            onConfirm = {
+                ids.forEach { actions.delete(it) }
+                showToast("已删除 ${ids.size} 条")
+                exitSelection()
+            },
+        )
+    }
+
+    /** 对选中项逐个解析并下载：图文 → 图片 ZIP，视频 → 视频 ZIP；不支持的跳过。 */
+    fun batchDownload() {
+        val targets = selectedItems.filter { canDownload(it) }
+        val skipped = selectedItems.size - targets.size
+        if (targets.isEmpty()) {
+            showToast("选中的条目暂不支持下载")
+            exitSelection()
+            return
+        }
+        val rule = settings.zipNamingRule.toIntOrNull() ?: 1
+        exitSelection()
+        scope.launch {
+            for (item in targets) {
+                downloads.clearWork()
+                downloads.resolve(item.url)
+                val work = withTimeoutOrNull(60_000L) {
+                    downloads.work.first { it != null && it.ok }
+                } ?: continue
+                if (work.type == "image") {
+                    downloads.downloadImagesZip(rule)
+                } else {
+                    downloads.downloadVideoZip(rule)
+                }
+                delay(400)
+            }
+            // 入队提示由平台层统一弹「已加入队列」，这里不再重复弹 Snackbar
+        }
+    }
+
+    // 离开主页自动退出多选（兜底），并在页面切换时强制收起所有浮层，避免 scrim 残留
+    LaunchedEffect(screen) {
+        if (screen != NezoScreen.Home && selectionMode) {
+            selectionMode = false
+            selectedIds = emptySet()
+        }
+        confirm = null
+        detailId = null
+        showCapture = false
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MiuixTheme.colorScheme.background,
         topBar = {
             SmallTopAppBar(
-                title = screenTitle,
+                title = if (selectionMode) "已选 ${selectedIds.size} 条" else screenTitle,
                 color = MiuixTheme.colorScheme.background,
                 navigationIcon = {
-                    if (showBack) {
+                    if (selectionMode) {
+                        IconButton(onClick = { exitSelection() }) {
+                            Icon(
+                                imageVector = MiuixIcons.Close,
+                                contentDescription = "退出多选",
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    } else if (showBack) {
                         IconButton(onClick = { goBack() }) {
                             Icon(
                                 imageVector = MiuixIcons.ChevronBackward,
@@ -235,26 +376,49 @@ fun ClipHomeScreen(
                     }
                 },
                 actions = {
-                    if (screen == NezoScreen.Home) {
-                        IconButton(onClick = { showCapture = true }) {
-                            Icon(MiuixIcons.Paste, "手动收录", Modifier.size(21.dp))
-                        }
-                    }
-                    if (screen == NezoScreen.Download) {
-                        DownloadListEntry(
-                            activeCount = activeDownloads,
-                            onClick = { showDownloadList = true },
+                    if (selectionMode) {
+                        val allSelected = items.isNotEmpty() && selectedItems.size == items.size
+                        TextButton(
+                            text = if (allSelected) "取消全选" else "全选",
+                            onClick = {
+                                selectedIds = if (allSelected) emptySet() else items.map { it.id }.toSet()
+                            },
+                            minWidth = 0.dp,
+                            minHeight = 32.dp,
+                            textStyle = MiuixTheme.textStyles.footnote1,
                         )
+                        TextButton(
+                            text = "取消",
+                            onClick = { exitSelection() },
+                            minWidth = 0.dp,
+                            minHeight = 32.dp,
+                            textStyle = MiuixTheme.textStyles.footnote1,
+                        )
+                    } else {
+                        if (screen == NezoScreen.Home) {
+                            IconButton(onClick = { showCapture = true }) {
+                                Icon(MiuixIcons.Paste, "手动收录", Modifier.size(21.dp))
+                            }
+                        }
+                        if (screen == NezoScreen.Download) {
+                            DownloadListEntry(
+                                activeCount = activeDownloads,
+                                onClick = { showDownloadList = true },
+                            )
+                        }
                     }
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar, modifier = Modifier.padding(bottom = 24.dp)) },
     ) { padding ->
-        CompositionLocalProvider(LocalDockVisible provides dockVisible) {
+        CompositionLocalProvider(
+            LocalDockVisible provides dockVisible,
+        ) {
             Box(
                 Modifier
                     .fillMaxSize()
+                    .background(MiuixTheme.colorScheme.background)
                     .padding(padding),
             ) {
                 AnimatedContent(
@@ -276,7 +440,9 @@ fun ClipHomeScreen(
                     },
                     label = "screen",
                 ) { target ->
-                    when (target) {
+                    // 每个页面拿自己的 LazyListState（过渡期间新旧页面同时在组合里，不能共用）
+                    CompositionLocalProvider(LocalPageListState provides listStateFor(target)) {
+                        when (target) {
                         NezoScreen.Home -> InboxPage(
                             items = items,
                             starredOnly = false,
@@ -295,6 +461,15 @@ fun ClipHomeScreen(
                                 pillTab = TAB_DOWNLOAD
                                 tab = TAB_DOWNLOAD
                             },
+                            selectionMode = selectionMode,
+                            selectedIds = selectedIds,
+                            onLongPressItem = { item ->
+                                if (!selectionMode) {
+                                    selectionMode = true
+                                    selectedIds = setOf(item.id)
+                                }
+                            },
+                            onToggleSelect = { item -> toggleSelect(item.id) },
                         )
 
                         NezoScreen.Download -> DownloadPage(
@@ -331,38 +506,120 @@ fun ClipHomeScreen(
                             )
                         }
 
-                        NezoScreen.SettingsSub -> when (settingsRoute) {
-                            SettingsRoute.Trash -> TrashPage(
-                                actions = actions,
-                                onToast = { message -> showToast(message) },
-                                onRequestPurgeAll = {
-                                    confirm = ConfirmState(
-                                        title = "清空回收站？",
-                                        desc = "回收站里的 ${trashItems.size} 条记录将被彻底删除，无法恢复。",
-                                        confirmLabel = "清空",
-                                        danger = true,
-                                        onConfirm = {
-                                            if (TrashGateway.purgeAll()) {
-                                                showToast("回收站已清空")
-                                            } else {
-                                                showToast("清空失败，稍后再试")
-                                            }
-                                        },
-                                    )
-                                },
-                            )
+                        NezoScreen.SettingsSub -> CompositionLocalProvider(
+                            LocalSettingsNavigate provides { route -> settingsRoute = route },
+                        ) {
+                            when (settingsRoute) {
+                                SettingsRoute.Trash -> TrashPage(
+                                    actions = actions,
+                                    onToast = { message -> showToast(message) },
+                                    onRequestPurgeAll = {
+                                        confirm = ConfirmState(
+                                            title = "清空回收站？",
+                                            desc = "回收站里的 ${trashItems.size} 条记录将被彻底删除，无法恢复。",
+                                            confirmLabel = "清空",
+                                            danger = true,
+                                            onConfirm = {
+                                                if (TrashGateway.purgeAll()) {
+                                                    showToast("回收站已清空")
+                                                } else {
+                                                    showToast("清空失败，稍后再试")
+                                                }
+                                            },
+                                        )
+                                    },
+                                )
 
-                            SettingsRoute.Logs -> LogsPage(
-                                actions = actions,
-                                onToast = { message -> showToast(message) },
-                            )
+                                SettingsRoute.Logs -> LogsPage(
+                                    actions = actions,
+                                    onToast = { message -> showToast(message) },
+                                )
 
-                            else -> SettingsDetailPage(
-                                route = settingsRoute,
-                                settings = settings,
-                                itemCount = items.size,
-                                actions = actions,
-                                onClearAll = requestClearAll,
+                                SettingsRoute.Developer -> DeveloperPage(
+                                    actions = actions,
+                                    onToast = { message -> showToast(message) },
+                                    onLocked = { settingsRoute = SettingsRoute.Hub },
+                                )
+
+                                else -> SettingsDetailPage(
+                                    route = settingsRoute,
+                                    settings = settings,
+                                    itemCount = items.size,
+                                    actions = actions,
+                                    onClearAll = requestClearAll,
+                                    onToast = { message -> showToast(message) },
+                                )
+                            }
+                        }
+                        }
+                    }
+                }
+
+                // 多选底部操作条（56dp 玻璃条）
+                AnimatedVisibility(
+                    visible = selectionMode,
+                    enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 2 },
+                    exit = fadeOut(tween(140)) + slideOutVertically(tween(140)) { it / 2 },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                ) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Button(
+                                onClick = { batchDownload() },
+                                modifier = Modifier
+                                    .weight(1.6f)
+                                    .height(44.dp),
+                                colors = ButtonDefaults.buttonColorsPrimary(),
+                            ) {
+                                Text("自动下载", fontSize = 13.sp)
+                            }
+                            TextButton(
+                                text = "收藏",
+                                onClick = { batchStar() },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp),
+                                minWidth = 0.dp,
+                                minHeight = 44.dp,
+                                textStyle = MiuixTheme.textStyles.footnote1,
+                                colors = ButtonDefaults.textButtonColors(
+                                    color = MiuixTheme.colorScheme.secondaryContainer,
+                                    textColor = MiuixTheme.colorScheme.onSecondaryContainer,
+                                ),
+                            )
+                            TextButton(
+                                text = "删除",
+                                onClick = { batchDelete() },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp),
+                                minWidth = 0.dp,
+                                minHeight = 44.dp,
+                                textStyle = MiuixTheme.textStyles.footnote1,
+                                colors = ButtonDefaults.textButtonColors(
+                                    color = MiuixTheme.colorScheme.secondaryContainer,
+                                    textColor = MiuixTheme.colorScheme.error,
+                                ),
+                            )
+                            TextButton(
+                                text = "取消",
+                                onClick = { exitSelection() },
+                                modifier = Modifier.height(44.dp),
+                                minWidth = 0.dp,
+                                minHeight = 44.dp,
+                                textStyle = MiuixTheme.textStyles.footnote1,
                             )
                         }
                     }
@@ -435,6 +692,20 @@ fun ClipHomeScreen(
         )
 
         ConfirmDialog(state = confirm, onDismiss = { confirm = null })
+
+        // 应用内公告：宿主拉到公告后弹一次，关闭即 markSeen
+        announcement?.let { ann ->
+            AnnouncementDialog(
+                announcement = ann,
+                onDismiss = {
+                    PlatformBridge.dismissAnnouncement(context, ann.id)
+                },
+                onOpenUrl = { url ->
+                    actions.openUrl(url)
+                    PlatformBridge.dismissAnnouncement(context, ann.id)
+                },
+            )
+        }
     }
 }
 

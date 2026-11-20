@@ -20,6 +20,7 @@ enum class SettingsRoute(val title: String) {
     Clear("清空收录"),
     Trash("回收站"),
     Logs("日志与诊断"),
+    Developer("开发者选项"),
     AboutInfo("版本信息"),
 }
 

@@ -32,7 +32,7 @@ class DownloadService : Service() {
         const val EXTRA_TASK_ID = "com.ZenithLiteAura.app.nezo.download.extra.TASK_ID"
 
         private const val IDLE_WAIT_MS = 1200L
-        private const val PROGRESS_THROTTLE_MS = 400L
+        private const val PROGRESS_THROTTLE_MS = 500L
 
         @Volatile
         private var alive = false
@@ -57,6 +57,7 @@ class DownloadService : Service() {
     private val queue: DownloadQueue get() = DownloadQueue.get(applicationContext)
 
     private var lastNotifyAt = 0L
+    private var lastPercent = -1
 
     override fun onCreate() {
         super.onCreate()
@@ -150,14 +151,23 @@ class DownloadService : Service() {
     }
 
     private fun updateProgressNotification(hasTasks: Boolean) {
-        val now = System.currentTimeMillis()
-        if (now - lastNotifyAt < PROGRESS_THROTTLE_MS) return
-        lastNotifyAt = now
         if (!hasTasks && !queue.hasPending()) return
+
+        val job = queue.runningJob()
+        val percent = if (job != null && job.total > 0) (job.done * 100 / job.total) else -1
+        val now = System.currentTimeMillis()
+
+        // 防闪：至少间隔 500ms，或进度变化 ≥2% 才更新（避免每来一个字节就刷一次通知）
+        val timeOk = now - lastNotifyAt >= PROGRESS_THROTTLE_MS
+        val percentOk = percent >= 0 && lastPercent >= 0 && (percent - lastPercent) >= 2
+        if (!timeOk && !percentOk) return
+
+        lastNotifyAt = now
+        lastPercent = percent
 
         runCatching {
             startForegroundCompat(
-                DownloadNotifier.buildProgressNotification(this, queue.runningJob(), queue.queuedCount()),
+                DownloadNotifier.buildProgressNotification(this, job, queue.queuedCount()),
             )
         }
     }

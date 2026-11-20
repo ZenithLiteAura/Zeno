@@ -2,16 +2,23 @@ package com.ZenithLiteAura.app.nezo.ui.settings
 
 import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -19,10 +26,15 @@ import com.ZenithLiteAura.app.nezo.BuildConfig
 import com.ZenithLiteAura.app.nezo.platform.PlatformBridge
 import com.ZenithLiteAura.app.nezo.ui.UiActions
 import com.ZenithLiteAura.app.nezo.ui.pageContentPadding
+import com.ZenithLiteAura.app.nezo.ui.rememberPageListState
 import com.clipnest.core.AppSettings
 import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -38,6 +50,7 @@ fun SettingsDetailPage(
     itemCount: Int,
     actions: UiActions,
     onClearAll: () -> Unit,
+    onToast: (String) -> Unit = {},
 ) {
     when (route) {
         SettingsRoute.Bubble -> BubblePage(settings, actions)
@@ -52,9 +65,10 @@ fun SettingsDetailPage(
         SettingsRoute.Clear -> ClearPage(itemCount, onClearAll)
         // 回收站页由 ClipHomeScreen 单独渲染（需要 ConfirmState 与 toast）
         SettingsRoute.Trash -> Unit
-        // 日志与诊断页由 ClipHomeScreen 单独渲染（需要导出 launcher 与 toast）
+        // 日志与诊断 / 开发者选项页由 ClipHomeScreen 单独渲染（需要 launcher/toast）
         SettingsRoute.Logs -> Unit
-        SettingsRoute.AboutInfo -> AboutInfoPage(actions)
+        SettingsRoute.Developer -> Unit
+        SettingsRoute.AboutInfo -> AboutInfoPage(actions, onToast)
         SettingsRoute.Hub -> Unit
     }
 }
@@ -62,6 +76,7 @@ fun SettingsDetailPage(
 @Composable
 private fun DetailList(content: LazyListScope.() -> Unit) {
     LazyColumn(
+        state = rememberPageListState(),
         modifier = Modifier
             .fillMaxSize()
             .overScrollVertical()
@@ -370,9 +385,14 @@ private val THANKS = listOf(
 )
 
 @Composable
-private fun AboutInfoPage(actions: UiActions) {
+private fun AboutInfoPage(actions: UiActions, onToast: (String) -> Unit) {
     val context = LocalContext.current
     val info = rememberUpdateInfo()
+    val navigate = LocalSettingsNavigate.current
+    var versionClicks by remember { mutableIntStateOf(0) }
+    var showPasswordDialog by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+
     DetailList {
         if (info.hasUpdate) {
             item(key = "update-button") {
@@ -392,7 +412,23 @@ private fun AboutInfoPage(actions: UiActions) {
         item(key = "app-info") {
             SettingsGroup("版本信息") {
                 SettingsLabelRow(title = "应用", value = "Nezo")
-                SettingsLabelRow(title = "版本", value = BuildConfig.VERSION_NAME)
+                // 连续点击 7 次进入开发者选项（HyperOS 风格隐藏入口）
+                SettingsLabelRow(
+                    title = "版本",
+                    value = BuildConfig.VERSION_NAME,
+                    onClick = {
+                        versionClicks += 1
+                        if (versionClicks >= 7) {
+                            versionClicks = 0
+                            if (com.ZenithLiteAura.app.nezo.platform.dev.DevTools.isUnlocked(context)) {
+                                navigate(SettingsRoute.Developer)
+                            } else {
+                                password = ""
+                                showPasswordDialog = true
+                            }
+                        }
+                    },
+                )
                 SettingsLabelRow(
                     title = "作者",
                     value = "ZenithLiteAura",
@@ -422,6 +458,60 @@ private fun AboutInfoPage(actions: UiActions) {
                             null
                         },
                     )
+                }
+            }
+        }
+    }
+
+    if (showPasswordDialog) {
+        OverlayDialog(
+            show = true,
+            title = "开发者密码",
+            onDismissRequest = { showPasswordDialog = false },
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+            ) {
+                TextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "密码",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TextButton(
+                        text = "取消",
+                        onClick = { showPasswordDialog = false },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                        colors = ButtonDefaults.textButtonColors(
+                            color = MiuixTheme.colorScheme.secondaryContainer,
+                            textColor = MiuixTheme.colorScheme.onSecondaryContainer,
+                        ),
+                    )
+                    Button(
+                        onClick = {
+                            if (com.ZenithLiteAura.app.nezo.platform.dev.DevTools.unlock(context, password)) {
+                                showPasswordDialog = false
+                                onToast("已解锁开发者选项")
+                                navigate(SettingsRoute.Developer)
+                            } else {
+                                onToast("密码错误")
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    ) {
+                        Text("解锁")
+                    }
                 }
             }
         }

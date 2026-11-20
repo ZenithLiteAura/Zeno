@@ -12,10 +12,15 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.ZenithLiteAura.app.nezo.data.ClipRepo
+import com.ZenithLiteAura.app.nezo.platform.announce.Announcement
+import com.ZenithLiteAura.app.nezo.platform.announce.AnnouncementChecker
+import com.ZenithLiteAura.app.nezo.platform.announce.AnnouncementRepo
 import com.ZenithLiteAura.app.nezo.platform.shizuku.ShizukuClipClient
 import com.ZenithLiteAura.app.nezo.platform.update.UpdateChecker
 import com.ZenithLiteAura.app.nezo.platform.update.UpdateState
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -318,6 +323,45 @@ object PlatformBridge {
         }
     }
 
+    // ── 公告（多源、启动 3s 拉取） ─────────────────────────────────────────
+
+    private val _announcement = MutableStateFlow<Announcement?>(null)
+
+    /** 当前公告；null = 无公告/已关闭。UI 直接 `collectAsState()` */
+    val announcementFlow: StateFlow<Announcement?> = _announcement.asStateFlow()
+
+    /** App 启动调用（幂等；内部延迟 3 秒并发拉 3 个源） */
+    fun startAnnouncementCheck(context: Context) {
+        runCatching { AnnouncementChecker.start(context.applicationContext) }
+            .onFailure { PlatformLog.warn("启动公告检查失败：${it.message}") }
+    }
+
+    /** 手动刷新公告（设置页/开发者选项用） */
+    fun refreshAnnouncement(context: Context) {
+        runCatching { AnnouncementChecker.refresh(context.applicationContext) }
+            .onFailure { PlatformLog.warn("刷新公告失败：${it.message}") }
+    }
+
+    /** 由 AnnouncementChecker 写入结果（UI 不要直接调） */
+    fun publishAnnouncement(announcement: Announcement?) {
+        _announcement.value = announcement
+    }
+
+    /** 用户关闭公告：once 公告会记已读，之后不再下发 */
+    fun dismissAnnouncement(context: Context, id: String? = null) {
+        val targetId = id ?: _announcement.value?.id.orEmpty()
+        if (targetId.isNotBlank()) {
+            runCatching { AnnouncementRepo.markSeen(context.applicationContext, targetId) }
+                .onFailure { PlatformLog.warn("公告标记已读失败：${it.message}") }
+        }
+        _announcement.value = null
+    }
+
+    /** 清空公告已读记录（开发者选项） */
+    fun resetAnnouncementSeen(context: Context) {
+        runCatching { AnnouncementRepo.resetSeen(context.applicationContext) }
+            .onFailure { PlatformLog.warn("清空公告已读失败：${it.message}") }
+    }
     // ── 内部工具 ──────────────────────────────────────────────────────────
 
     private fun ensureRepo(context: Context) {
