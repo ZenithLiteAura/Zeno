@@ -97,10 +97,18 @@ internal class Downloader {
         private const val MAX_REDIRECTS = 5
     }
 
-    /** 打开媒体连接（含嗅探头）；两次都失败时抛最后一次异常。 */
+    /**
+     * 打开媒体连接（含嗅探头）。
+     *
+     * 先按原地址试遍所有请求头；若原地址是 `http://` 且全部失败，再改用 `https://` 重试一轮。
+     * 原因：小红书等 CDN 经常下发 http 链接，而 Android 9+ 默认禁止明文流量
+     * （`Cleartext HTTP traffic not permitted`），原样请求必然全灭。
+     * 保持「先原协议」是为了兼容那些只提供 http 的老站点。
+     */
     fun open(url: String): Opened {
         var lastError: Exception? = null
         runCatching { PlatformLog.info("下载媒体 host=${java.net.URI(url).host}") }
+
         for (profile in profilesFor(url)) {
             try {
                 return openWith(url, profile)
@@ -109,8 +117,31 @@ internal class Downloader {
                 PlatformLog.warn("媒体打开失败（${profile.label}请求头）：${e.message}")
             }
         }
+
+        // 明文 HTTP 被系统拦下时的兜底：同一个 host 换成 https 再试
+        val upgraded = httpsOf(url)
+        if (upgraded != null) {
+            PlatformLog.info("下载媒体改用 https 重试：${java.net.URI(upgraded).host}")
+            for (profile in profilesFor(upgraded)) {
+                try {
+                    return openWith(upgraded, profile)
+                } catch (e: Exception) {
+                    lastError = e
+                    PlatformLog.warn("媒体打开失败（${profile.label}请求头/https）：${e.message}")
+                }
+            }
+        }
+
         throw lastError ?: IOException("无法打开媒体地址")
     }
+
+    /** `http://` → `https://`；本来就是 https 或非 http 协议时返回 null（不需要重试）。 */
+    internal fun httpsOf(url: String): String? =
+        if (url.startsWith("http://", ignoreCase = true)) {
+            "https://" + url.substring("http://".length)
+        } else {
+            null
+        }
 
     private fun openWith(rawUrl: String, profile: Profile): Opened {
         var currentUrl = rawUrl

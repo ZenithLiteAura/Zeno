@@ -11,6 +11,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import com.ZenithLiteAura.app.nezo.data.ClipRepo
@@ -18,6 +22,7 @@ import com.ZenithLiteAura.app.nezo.platform.download.DownloadControllerImpl
 import com.ZenithLiteAura.app.nezo.platform.download.DownloadQueue
 import com.ZenithLiteAura.app.nezo.platform.PlatformBridge
 import com.ZenithLiteAura.app.nezo.ui.ClipHomeScreen
+import com.ZenithLiteAura.app.nezo.ui.oobe.NezoOnboardingFlow
 import com.ZenithLiteAura.app.nezo.ui.UiActions
 import com.ZenithLiteAura.app.nezo.ui.theme.ClipNestTheme
 import com.clipnest.core.AppSettings
@@ -86,13 +91,31 @@ class MainActivity : ComponentActivity() {
             val rules by ClipRepo.rules.collectAsState()
             val lastCaptured by ClipRepo.lastCaptured.collectAsState()
 
-            ClipNestTheme(
-                darkTheme = when (settings.theme) {
-                    "dark" -> true
-                    "light" -> false
-                    else -> isSystemInDarkTheme()
-                },
-            ) {
+            val dark = when (settings.theme) {
+                "dark" -> true
+                "light" -> false
+                else -> isSystemInDarkTheme()
+            }
+            val prefs = remember { getSharedPreferences("nezo_oobe", MODE_PRIVATE) }
+            var welcomeDone by remember { mutableStateOf(prefs.getBoolean("done", false)) }
+
+            ClipNestTheme(darkTheme = dark) {
+                if (!welcomeDone) {
+                    // 引导流程锁死浅色：深色模式下欢迎页的玻璃/流光层次问题较多，统一按浅色渲染
+                    ClipNestTheme(darkTheme = false) {
+                    NezoOnboardingFlow(
+                        isDark = false,
+                        onRequestNotification = { actions.requestNotificationPermission() },
+                        onRequestOverlay = { actions.requestOverlayAndStart() },
+                        onOpenShizuku = { PlatformBridge.openShizukuApp(this) },
+                        onFinished = {
+                            prefs.edit().putBoolean("done", true).apply()
+                            welcomeDone = true
+                        },
+                    )
+                    }
+                    return@ClipNestTheme
+                }
                 ClipHomeScreen(
                     items = items,
                     settings = settings,

@@ -51,7 +51,14 @@ object AutoDownloadHook {
 
         val mode = settings.autoDownload.lowercase().ifBlank { "off" }
         if (mode == "off") return
-        if (!item.platform.equals("douyin", ignoreCase = true)) return
+        // 平台限制放开：只要 PlatformResolvers 能识别（抖音 / 小红书 / B站 / 快手）都尝试解析入队；
+        // 解析失败只记日志，不影响采集主流程
+        val raw = item.raw.ifBlank { item.url }
+        if (raw.isBlank()) return
+        if (runCatching { PlatformResolvers.pick(raw) }.getOrNull() == null) {
+            PlatformLog.info("自动下载跳过：不支持的平台（platform=${item.platform}）")
+            return
+        }
 
         if (!DownloadSupport.hasInternet(context)) {
             PlatformLog.info("自动下载跳过：当前无网络")
@@ -61,9 +68,6 @@ object AutoDownloadHook {
             PlatformLog.info("自动下载跳过：设置为仅 Wi-Fi 自动下载")
             return
         }
-
-        val raw = item.raw.ifBlank { item.url }
-        if (raw.isBlank()) return
 
         val knownId = runCatching { DouyinLinks.extractAwemeId(raw) }.getOrNull()?.takeIf { it.isNotBlank() }
             ?: runCatching { DouyinLinks.extractAwemeId(item.url) }.getOrNull()?.takeIf { it.isNotBlank() }
@@ -93,7 +97,8 @@ object AutoDownloadHook {
         ruleText: String,
         sourceUrl: String,
     ) {
-        val work = runCatching { PlatformResolvers.resolve(raw).toDouyinWork() }
+        // 走统一解析入口：与手动解析同一条链路（抖音原生 / 小红书原生 / 其余 yt-dlp）
+        val work = runCatching { ResolveDispatcher.resolve(context, raw) }
             .onFailure { PlatformLog.warn("自动下载解析异常：${it.message}") }
             .getOrNull()
 

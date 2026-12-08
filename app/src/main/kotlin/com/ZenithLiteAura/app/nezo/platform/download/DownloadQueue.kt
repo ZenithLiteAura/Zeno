@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import com.ZenithLiteAura.app.nezo.data.DownloadTaskUi
 import com.ZenithLiteAura.app.nezo.platform.AppVisibility
+import com.ZenithLiteAura.app.nezo.platform.MonitorService
 import com.ZenithLiteAura.app.nezo.platform.PlatformLog
 import com.google.gson.Gson
 import com.google.gson.JsonArray
@@ -52,12 +53,21 @@ internal class DownloadQueue private constructor(private val context: Context) {
             runCatching {
                 val queue = get(context)
                 if (!queue.hasPending()) return@runCatching
-                if (!AppVisibility.isForeground) {
-                    PlatformLog.info("下载任务排队中（应用在后台），等回到前台再启动服务")
+
+                if (AppVisibility.isForeground) {
+                    DownloadService.start(context)
+                    PlatformLog.info("已启动下载服务（排队 ${queue.queuedCount()} 个任务）")
                     return@runCatching
                 }
-                DownloadService.start(context)
-                PlatformLog.info("已启动下载服务（排队 ${queue.queuedCount()} 个任务）")
+
+                // 后台：常驻监听服务在跑就直接在服务进程里执行（避免后台起 dataSync FGS 被拒）
+                if (MonitorService.isRunning(context)) {
+                    DownloadExecutor.runPending(context)
+                    PlatformLog.info("后台补跑：交给常驻监听服务内执行（排队 ${queue.queuedCount()} 个）")
+                    return@runCatching
+                }
+
+                PlatformLog.info("下载任务排队中（应用在后台且监听服务未运行），等回前台或服务恢复后执行")
             }.onFailure { PlatformLog.warn("补跑下载任务失败：${it.message}") }
         }
     }
@@ -148,6 +158,8 @@ internal class DownloadQueue private constructor(private val context: Context) {
         quality: String = "",
         sourceUrl: String = "",
         expectedSize: Long = 0L,
+        /** DASH 分离流的音频轨地址；为空表示视频自带音轨 */
+        audioUrl: String = "",
     ): String =
         enqueueJob(
             DownloadJob(
@@ -158,6 +170,7 @@ internal class DownloadQueue private constructor(private val context: Context) {
                 rule = 3,
                 videoUrl = videoUrl,
                 videoQuality = quality,
+                videoAudioUrl = audioUrl,
                 sourceUrl = sourceUrl,
                 expectedSize = expectedSize,
             )
@@ -176,15 +189,22 @@ internal class DownloadQueue private constructor(private val context: Context) {
     }
 
     /**
-     * 只在前台才启动下载服务：Android 12+ 后台启动 `dataSync` 前台服务会被系统直接拒绝
-     * （`ForegroundServiceStartNotAllowedException`），任务留在 queued，等回前台再跑。
+     * 入队后决定在哪执行：
+     * - 前台 → `DownloadService`（独立 dataSync 前台服务，系统允许）；
+     * - 后台且 `MonitorService` 在跑 → 直接在该常驻服务进程里执行（避免后台起 FGS 被拒）；
+     * - 后台且监听服务不在 → 保持排队（WorkManager 兜底需额外依赖，见 DownloadWorker 说明）。
      */
     private fun maybeStartService() {
         if (AppVisibility.isForeground) {
             DownloadService.start(context)   // 内部已 try/catch，失败也只会留在队列里
-        } else {
-            PlatformLog.info("应用在后台：任务保持排队，等回到前台再下载（排队 ${queuedCount()} 个）")
+            return
         }
+        if (MonitorService.isRunning(context)) {
+            DownloadExecutor.runPending(context)
+            PlatformLog.info("应用在后台：交给常驻监听服务内执行（排队 ${queuedCount()} 个）")
+            return
+        }
+        PlatformLog.info("应用在后台且监听服务未运行：任务保持排队（排队 ${queuedCount()} 个）")
     }
 
     // ── 取消 / 重试 / 清理 ────────────────────────────────────────────────

@@ -25,6 +25,9 @@ import androidx.compose.ui.unit.dp
 import com.ZenithLiteAura.app.nezo.BuildConfig
 import com.ZenithLiteAura.app.nezo.platform.PlatformBridge
 import com.ZenithLiteAura.app.nezo.ui.UiActions
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.extended.Delete
 import com.ZenithLiteAura.app.nezo.ui.pageContentPadding
 import com.ZenithLiteAura.app.nezo.ui.rememberPageListState
 import com.clipnest.core.AppSettings
@@ -63,6 +66,8 @@ fun SettingsDetailPage(
         SettingsRoute.Theme -> ThemePage(settings, actions)
         SettingsRoute.Export -> ExportPage(actions)
         SettingsRoute.Clear -> ClearPage(itemCount, onClearAll)
+        SettingsRoute.CaptureToast -> CaptureToastPage(settings, actions)
+        SettingsRoute.CookieManage -> CookieManagePage(settings, actions, onToast)
         // 回收站页由 ClipHomeScreen 单独渲染（需要 ConfirmState 与 toast）
         SettingsRoute.Trash -> Unit
         // 日志与诊断 / 开发者选项页由 ClipHomeScreen 单独渲染（需要 launcher/toast）
@@ -70,6 +75,12 @@ fun SettingsDetailPage(
         SettingsRoute.Developer -> Unit
         SettingsRoute.AboutInfo -> AboutInfoPage(actions, onToast)
         SettingsRoute.Hub -> Unit
+        // 二级分类页由 ClipHomeScreen 用 SettingsCategoryPage 渲染，这里不处理
+        SettingsRoute.CaptureCategory,
+        SettingsRoute.DownloadCategory,
+        SettingsRoute.DataCategory,
+        SettingsRoute.AppearanceCategory,
+        SettingsRoute.AboutCategory -> Unit
     }
 }
 
@@ -240,14 +251,14 @@ private fun PermissionsPage(actions: UiActions) {
 private fun DedupePage(settings: AppSettings, actions: UiActions) {
     DetailList {
         item(key = "dedupe") {
-            SettingsGroup("去重与兜底") {
+            SettingsGroup("重复与普通链接") {
                 SettingsPlainSwitch(
-                    title = "按链接去重",
+                    title = "同一链接只保留最新一条",
                     checked = settings.dedupeByUrl,
                     onCheckedChange = { on -> actions.updateSettings { it.copy(dedupeByUrl = on) } },
                 )
                 SettingsPlainSwitch(
-                    title = "收录普通链接",
+                    title = "普通网页链接也收录",
                     checked = settings.capturePlainLinks,
                     onCheckedChange = { on -> actions.updateSettings { it.copy(capturePlainLinks = on) } },
                 )
@@ -513,6 +524,74 @@ private fun AboutInfoPage(actions: UiActions, onToast: (String) -> Unit) {
                         Text("解锁")
                     }
                 }
+            }
+        }
+    }
+}
+
+/* ── 匿名统计（隐私说明 + 开关）──────────────────────────────────── */
+
+@Composable
+private fun AnalyticsPage(
+    settings: AppSettings,
+    actions: UiActions,
+    onToast: (String) -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var showDetail by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+
+    DetailList {
+        item(key = "analytics-switch") {
+            SettingsGroup("匿名统计") {
+                SettingsPlainSwitch(
+                    title = "允许发送匿名统计",
+                    checked = settings.analyticsOptIn,
+                    onCheckedChange = { on ->
+                        actions.updateSettings { it.copy(analyticsOptIn = on, analyticsAsked = true) }
+                        if (on) {
+                            onToast("已开启")
+                        } else {
+                            onToast("已关闭")
+                        }
+                    },
+                )
+            }
+        }
+
+        item(key = "analytics-desc") {
+            SettingsGroup("会发送什么") {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text(
+                        text = com.ZenithLiteAura.app.nezo.platform.analytics.Analytics.describePayload(context),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        }
+
+        item(key = "analytics-actions") {
+            SettingsGroup("操作") {
+                SettingsActionRow(
+                    icon = MiuixIcons.Refresh,
+                    title = "立即发送一次",
+                    value = "",
+                    onClick = {
+                        val result = com.ZenithLiteAura.app.nezo.platform.analytics.Analytics.reportNow(context)
+                        onToast(result)
+                    },
+                )
+                SettingsActionRow(
+                    icon = MiuixIcons.Delete,
+                    title = "重置我的统计标识",
+                    value = "",
+                    onClick = {
+                        com.ZenithLiteAura.app.nezo.platform.analytics.Analytics.resetInstallId(context)
+                        onToast("已重置")
+                    },
+                )
             }
         }
     }

@@ -19,6 +19,7 @@ internal fun MediaWork.toDouyinWork(): DouyinWork = DouyinWork(
     videoUrl = videoUrl,
     videoQuality = videoQuality,
     videoSize = videoSize,
+    videoAudioUrl = videoAudioUrl,
     coverUrl = coverUrl,
     source = source,
     code = code,

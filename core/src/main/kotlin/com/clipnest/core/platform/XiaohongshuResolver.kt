@@ -232,18 +232,31 @@ internal object XiaohongshuParser {
         )
     }
 
-    /** 图片：优先 `urlDefault`，其次 `infoList[].url`；去重保序。 */
+    /**
+     * 图片：优先 `urlDefault`，其次 `infoList[].url`；去重保序。
+     *
+     * 小红书 CDN 常给 `http://` 地址，Android 9+ 默认禁止明文流量
+     * （`Cleartext HTTP traffic not permitted`），所以统一升成 https 再返回。
+     */
     fun buildPics(note: JsonObject): List<String> {
         val list = note.get("imageList")?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
         val pics = ArrayList<String>()
         val seen = HashSet<String>()
         for (element in list) {
             if (!element.isJsonObject) continue
-            val url = imageUrl(element.asJsonObject) ?: continue
+            val url = imageUrl(element.asJsonObject)?.let(::toHttps) ?: continue
             if (seen.add(url)) pics.add(url)
         }
         return pics
     }
+
+    /** `http://` → `https://`，其余原样返回。 */
+    private fun toHttps(url: String): String =
+        if (url.startsWith("http://", ignoreCase = true)) {
+            "https://" + url.substring("http://".length)
+        } else {
+            url
+        }
 
     /** 视频：`video.media.stream.h264[].masterUrl`（兜底 h265/av1 与 backupUrls）。 */
     fun buildVideoUrl(note: JsonObject): String {

@@ -14,6 +14,8 @@ import androidx.core.app.NotificationCompat
 import com.ZenithLiteAura.app.nezo.MainActivity
 import com.ZenithLiteAura.app.nezo.R
 import com.ZenithLiteAura.app.nezo.data.ClipRepo
+import com.ZenithLiteAura.app.nezo.platform.download.DownloadExecutor
+import com.ZenithLiteAura.app.nezo.platform.download.DownloadQueue
 import com.ZenithLiteAura.app.nezo.platform.shizuku.ShizukuClipClient
 import com.clipnest.core.AppSettings
 import kotlinx.coroutines.CoroutineScope
@@ -109,6 +111,10 @@ class MonitorService : Service() {
         runCatching { ShizukuClipClient.init(applicationContext) }
         runCatching { ShizukuClipClient.sync(applicationContext) }
 
+        // 常驻服务在跑：后台下载直接在服务进程内执行（避免后台启动 dataSync 前台服务被拒）
+        runCatching { DownloadQueue.kickPending(applicationContext) }
+            .onFailure { PlatformLog.warn("启动时补跑下载失败：${it.message}") }
+
         PlatformLog.info("前台服务已启动（后台剪贴板权限=${BackgroundClipMonitor.hasPermission(this)}）")
     }
 
@@ -157,6 +163,7 @@ class MonitorService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        runCatching { DownloadExecutor.stop() }
         alive = false
         runCatching { BackgroundClipMonitor.stop() }
         runCatching { ShizukuClipClient.stop() }

@@ -97,11 +97,13 @@ class DownloadControllerImpl(context: Context) : DownloadController {
 
     // ── 解析 ──────────────────────────────────────────────────────────────
 
-    override fun resolve(text: String) {
+    override fun resolve(text: String) = resolve(text, useCookie = true)
+
+    override fun resolve(text: String, useCookie: Boolean) {
         val input = text.trim()
         if (input.isEmpty()) {
             currentWork = null
-            _work.value = DownloadWorkUi(ok = false, message = "先粘贴作品分享链接或文案（抖音 / 小红书 / B站 / 快手）")
+            _work.value = DownloadWorkUi(ok = false, message = "先粘贴作品分享链接或文案")
             return
         }
 
@@ -111,7 +113,10 @@ class DownloadControllerImpl(context: Context) : DownloadController {
         resolveJob = scope.launch {
             _resolving.value = true
             try {
-                val resolved = withContext(Dispatchers.IO) { PlatformResolvers.resolve(input).toDouyinWork() }
+                val resolved = withContext(Dispatchers.IO) {
+                    // 统一走 ResolveDispatcher，保证与自动下载走同一条链路
+                    ResolveDispatcher.resolve(appContext, input, useCookie)
+                }
                 if (seq != resolveSeq) return@launch   // 已被更新的解析请求取代
 
                 currentWork = resolved
@@ -225,7 +230,8 @@ class DownloadControllerImpl(context: Context) : DownloadController {
         warnIfStale()
 
         runCatching {
-            queue.enqueueVideo(work.awemeId, titleOf(work), videoUrlFor(work), selectedQualityLabel ?: work.videoQuality, sourceUrl = resolvedSourceUrl, expectedSize = work.videoSize)
+            queue.enqueueVideo(work.awemeId, titleOf(work), videoUrlFor(work), selectedQualityLabel ?: work.videoQuality, sourceUrl = resolvedSourceUrl, expectedSize = work.videoSize,
+                        audioUrl = currentWork?.videoAudioUrl.orEmpty())
             toast("已加入队列：保存视频")
         }.onFailure {
             PlatformLog.error("视频入队失败", it)

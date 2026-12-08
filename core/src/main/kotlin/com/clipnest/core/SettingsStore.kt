@@ -79,6 +79,8 @@ class SettingsStore(private val file: File) {
         val o = root.asJsonObject
         return sanitize(
             AppSettings(
+                analyticsOptIn = o.bool("analyticsOptIn", false),
+                analyticsAsked = o.bool("analyticsAsked", false),
                 monitor = o.bool("monitor", true),
                 autostart = o.bool("autostart", true),
                 notify = o.bool("notify", true),
@@ -94,7 +96,18 @@ class SettingsStore(private val file: File) {
                 downloadWifiOnly = o.bool("downloadWifiOnly", true),
                 autoTrashAfterDownload = o.bool("autoTrashAfterDownload", true),
                 autoTrashIgnoreCheck = o.bool("autoTrashIgnoreCheck", false),
+                toastWidthDp = o.optInt("toastWidthDp", 240),
+                toastOffsetXDp = o.optInt("toastOffsetXDp", 0),
+                toastOffsetYDp = o.optInt("toastOffsetYDp", 0),
+                // 新语义是距左边缘的绝对 px（>=0）；负数说明是旧版「相对居中偏移」，视为未设置
+                toastRawX = o.optInt("toastRawX", Int.MIN_VALUE).takeIf { it >= 0 } ?: Int.MIN_VALUE,
+                toastRawY = o.optInt("toastRawY", 0),
+                toastOpacity = o.optFloatCompat("toastOpacity", 1f),
+                toastShowIcon = o.bool("toastShowIcon", true),
+                toastDurationMs = o.optInt("toastDurationMs", 800),
                 shizukuMonitor = o.bool("shizukuMonitor", false),
+                // 老文件没有这个字段 → 空 Map = 全部平台都算「未决策」
+                cookieDecisions = o.strMap("cookieDecisions"),
             )
         )
     }
@@ -110,4 +123,12 @@ class SettingsStore(private val file: File) {
     private companion object {
         val VALID_THEMES = setOf("auto", "light", "dark")
     }
+}
+
+/** 兼容旧版百分数写法（>1 视为百分比） */
+private fun com.google.gson.JsonObject.optFloatCompat(name: String, def: Float): Float {
+    val raw = get(name) ?: return def
+    if (!raw.isJsonPrimitive) return def
+    val v = runCatching { raw.asFloat }.getOrDefault(def)
+    return (if (v > 1f) v / 100f else v).coerceIn(0.3f, 1f)
 }

@@ -17,3 +17,6 @@ keystore.properties
 pack-logs/
 .DS_Store
 .kotlin/
+
+# 本地备忘（未参与编译的草案）
+*.pending

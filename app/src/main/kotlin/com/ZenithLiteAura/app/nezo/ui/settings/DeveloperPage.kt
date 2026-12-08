@@ -120,6 +120,41 @@ fun DeveloperPage(
         contentPadding = pageContentPadding(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // 匿名统计：强制开启，只在这里留一个手动触发入口
+        item(key = "dev-stats") {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(
+                    text = "匿名统计（强制开启，仅聚合计数）",
+                    style = MiuixTheme.textStyles.headline1,
+                    color = cs.onSurface,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "安装标识 / 应用版本 / Android 版本 / 机型 / 品牌 / 架构 / 语言。仅统计，不做画像。",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = cs.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        // 网络请求必须在子线程，否则主线程网络会抛异常（之前「失败」的原因）
+                        scope.launch {
+                            val r = withContext(Dispatchers.IO) {
+                                com.ZenithLiteAura.app.nezo.platform.analytics.Analytics
+                                    .reportNow(context)
+                            }
+                            onToast(r)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) {
+                    Text("立即发送统计", style = MiuixTheme.textStyles.button)
+                }
+            }
+        }
+
+
         // ── 公告 ──────────────────────────────────────────────
         item(key = "announce") {
             SettingsGroup("公告") {

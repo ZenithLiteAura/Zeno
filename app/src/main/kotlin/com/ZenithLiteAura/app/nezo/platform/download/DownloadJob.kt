@@ -44,6 +44,8 @@ internal class DownloadJob(
     val pics: List<String> = emptyList(),
     val videoUrl: String = "",
     val videoQuality: String = "",
+    /** 独立音频轨地址（DASH 分离流用）；为空表示视频已含音轨 */
+    val videoAudioUrl: String = "",
     val coverUrl: String = "",
     /** 逐张下载时的序号（1 起），用于 01_/02_ 命名；ZIP 任务恒为 1 */
     val seq: Int = 1,
@@ -133,6 +135,7 @@ internal class DownloadJob(
         add("pics", JsonArray().apply { pics.forEach { add(it) } })
         addProperty("videoUrl", videoUrl)
         addProperty("videoQuality", videoQuality)
+        addProperty("videoAudioUrl", videoAudioUrl)
         addProperty("coverUrl", coverUrl)
         addProperty("seq", seq)
         addProperty("sourceUrl", sourceUrl)
@@ -166,6 +169,7 @@ internal class DownloadJob(
                 pics = pics,
                 videoUrl = o.stringOf("videoUrl"),
                 videoQuality = o.stringOf("videoQuality"),
+            videoAudioUrl = o.stringOf("videoAudioUrl"),
                 coverUrl = o.stringOf("coverUrl"),
                 seq = o.intOf("seq", 1),
                 sourceUrl = o.stringOf("sourceUrl"),

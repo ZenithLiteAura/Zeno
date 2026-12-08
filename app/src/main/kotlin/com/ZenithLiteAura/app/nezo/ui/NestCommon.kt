@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -12,6 +14,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -29,7 +32,10 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -121,6 +127,11 @@ fun NestEmpty(
     title: String,
     sub: String,
     modifier: Modifier = Modifier,
+    /** 空状态下的主操作（例：立即粘贴收录）。给了按钮才显示，文案要能自解释。 */
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
 ) {
     val cs = MiuixTheme.colorScheme
     Column(
@@ -146,6 +157,33 @@ fun NestEmpty(
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 6.dp),
         )
+        if (actionLabel != null && onAction != null) {
+            Button(
+                onClick = onAction,
+                modifier = Modifier
+                    .padding(top = 20.dp)
+                    .height(46.dp),
+                colors = ButtonDefaults.buttonColorsPrimary(),
+            ) {
+                Text(actionLabel, style = MiuixTheme.textStyles.button)
+            }
+        }
+        if (secondaryLabel != null && onSecondary != null) {
+            // 次级按钮必须有可见边界：浅底 + 1dp 描边，否则和页面背景糊成一片
+            Button(
+                onClick = onSecondary,
+                // 不写死高度：写死 42dp 会把文字下半截裁掉，让按钮按内容自适应
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .heightIn(min = 44.dp),
+                colors = ButtonDefaults.buttonColors(
+                    color = cs.tertiaryContainer,
+                    contentColor = cs.onTertiaryContainer,
+                ),
+            ) {
+                Text(secondaryLabel, style = MiuixTheme.textStyles.button)
+            }
+        }
     }
 }
 

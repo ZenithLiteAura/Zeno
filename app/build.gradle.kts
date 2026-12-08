@@ -1,6 +1,7 @@
-﻿plugins {
+plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.chaquopy)
 }
 
 android {
@@ -11,8 +12,14 @@ android {
         applicationId = "com.ZenithLiteAura.app.nezo"
         minSdk = 26
         targetSdk = 37
-        versionCode = 23
-        versionName = "2.9.2"
+        versionCode = 29
+        versionName = "3.0"
+
+        // Chaquopy（内嵌 Python，跑 yt-dlp）要求显式声明 ABI
+        ndk {
+            // Chaquopy 的 Python 3.12 只提供 arm64-v8a / x86_64
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     signingConfigs {
@@ -100,6 +107,22 @@ dependencies {
     // 绾?JVM 鍗曟祴锛堜笅杞藉伐鍏风被绛夛級
     testImplementation("junit:junit:4.13.2")
 }
+
+
+// Chaquopy：内嵌 Python 3.12 运行时，用于跑纯 Python 的 yt-dlp
+chaquopy {
+    defaultConfig {
+        version = "3.12"
+        // yt-dlp 只用标准库 + 纯 Python 代码，无需额外 pip 包
+        pip {
+        }
+    }
+}
+
+
+
+
+
 
 
 

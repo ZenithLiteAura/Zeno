@@ -79,6 +79,28 @@ class XiaohongshuResolverTest {
     }
 
     @Test
+    fun `图片是 http 时归一化为 https`() {
+        // 回归：小红书 CDN 常给 http 地址，Android 9+ 会拦成
+        // 「Cleartext HTTP traffic not permitted」，必须在解析层就升成 https
+        val note = com.google.gson.JsonParser.parseString(
+            """
+            {"imageList":[
+              {"urlDefault":"http://sns-webpic-qc.xhscdn.com/a.jpg"},
+              {"urlDefault":"http://sns-webpic-qc.xhscdn.com/b.jpg"},
+              {"urlDefault":"https://sns-webpic-qc.xhscdn.com/c.jpg"}
+            ]}
+            """.trimIndent(),
+        ).asJsonObject
+
+        val pics = XiaohongshuParser.buildPics(note)
+        assertEquals(3, pics.size)
+        assertEquals("http 应升为 https", "https://sns-webpic-qc.xhscdn.com/a.jpg", pics[0])
+        assertEquals("http 应升为 https", "https://sns-webpic-qc.xhscdn.com/b.jpg", pics[1])
+        assertEquals("本来就是 https 要保持不变", "https://sns-webpic-qc.xhscdn.com/c.jpg", pics[2])
+        assertTrue("不应残留 http", pics.none { it.startsWith("http://") })
+    }
+
+    @Test
     fun `视频笔记归一化`() {
         val state = XiaohongshuParser.extractInitialState(stateHtml)!!
         val noteId = "111111111111111111111111"

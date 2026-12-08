@@ -7,6 +7,7 @@ import com.clipnest.core.download.ZipNamingRule
 import com.clipnest.core.download.ZipPlan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 
@@ -144,6 +145,18 @@ internal object DownloadRunner {
             val name = DownloadNaming.fileName(rule, 1, title, quality, extension)
             job.total = 1
 
+            // B站等站点的 DASH 分离流：只有视频轨会没有声音。
+            // 若 job 带了独立音频地址，就先分别下到临时文件，再用 MediaMuxer 合并。
+            val audioUrl = job.videoAudioUrl
+            if (audioUrl.isNotBlank() && extension.equals("mp4", ignoreCase = true)) {
+                if (downloadTwoTracksAndMux(context, job, reporter, opened, audioUrl, name, downloader)) {
+                    reporter.fileDone()
+                    return
+                }
+                // 合并失败则退化为只保存视频（至少文件可用）
+                PlatformLog.warn("音视频合并失败，退化为仅保存视频轨")
+            }
+
             val sink = MediaSaver.createVideo(context, name, DownloadSupport.mimeOf(extension))
             try {
                 downloader.copyTo(
@@ -160,6 +173,72 @@ internal object DownloadRunner {
             }
         } finally {
             opened.closeQuietly()
+        }
+    }
+
+    /**
+     * 下载视频轨 + 音频轨到临时目录，用 [AudioVideoMuxer] 合并，再交给 MediaSaver 落库。
+     *
+     * @return true 表示已成功保存；false 表示需要调用方退化为单轨保存
+     */
+    private fun downloadTwoTracksAndMux(
+        context: Context,
+        job: DownloadJob,
+        reporter: ProgressReporter,
+        videoOpened: Downloader.Opened,
+        audioUrl: String,
+        outName: String,
+        downloader: Downloader,
+    ): Boolean {
+        val tempDir = File(context.cacheDir, "mux").apply { mkdirs() }
+        val videoTmp = File(tempDir, "v_${System.currentTimeMillis()}.mp4")
+        val audioTmp = File(tempDir, "a_${System.currentTimeMillis()}.m4a")
+        val mergedTmp = File(tempDir, "m_${System.currentTimeMillis()}.mp4")
+
+        return try {
+            // 视频轨
+            videoTmp.outputStream().use { out ->
+                downloader.copyTo(
+                    opened = videoOpened,
+                    out = out,
+                    onDelta = { reporter.addBytes(it) },
+                    isCanceled = { job.cancelRequested },
+                )
+            }
+            // 音频轨
+            val audioOpened = downloader.open(audioUrl)
+            try {
+                audioTmp.outputStream().use { out ->
+                    downloader.copyTo(
+                        opened = audioOpened,
+                        out = out,
+                        onDelta = { },
+                        isCanceled = { job.cancelRequested },
+                    )
+                }
+            } finally {
+                audioOpened.closeQuietly()
+            }
+
+            if (!AudioVideoMuxer.mux(videoTmp, audioTmp, mergedTmp)) return false
+            if (!mergedTmp.isFile || mergedTmp.length() == 0L) return false
+
+            val sink = MediaSaver.createVideo(context, outName, "video/mp4")
+            try {
+                mergedTmp.inputStream().use { input -> sink.output.use { input.copyTo(it) } }
+                job.savedUri = sink.commit()
+                true
+            } catch (t: Throwable) {
+                sink.abort()
+                throw t
+            }
+        } catch (t: Throwable) {
+            PlatformLog.warn("双轨下载失败：${t.javaClass.simpleName} ${t.message}")
+            false
+        } finally {
+            runCatching { videoTmp.delete() }
+            runCatching { audioTmp.delete() }
+            runCatching { mergedTmp.delete() }
         }
     }
 

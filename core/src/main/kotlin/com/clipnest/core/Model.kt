@@ -31,6 +31,10 @@ data class ClipItem(
 )
 
 data class AppSettings(
+    /** 匿名统计开关：默认关闭，首次启动由用户显式同意后才会上报 */
+    val analyticsOptIn: Boolean = true,
+    /** 是否已经问过用户（只弹一次说明） */
+    val analyticsAsked: Boolean = false,
     val monitor: Boolean = true,
     val autostart: Boolean = true,
     val notify: Boolean = true,
@@ -51,8 +55,28 @@ data class AppSettings(
     val autoTrashAfterDownload: Boolean = true,
     /** 校验不通过（大小不符/文件缺失）时是否也归档；false = 保留在主页并标「校验未通过」 */
     val autoTrashIgnoreCheck: Boolean = false,
+    /** 后台收录提示：宽度(dp) */
+    val toastWidthDp: Int = 240,
+    /** 后台收录提示：水平偏移(dp，正=右) */
+    /** 旧字段（dp 偏移），仅用于读取老配置迁移，新代码不要再用 */
+    val toastOffsetXDp: Int = 0,
+    /** 后台收录提示：垂直额外偏移(dp，负=更靠上) */
+    /** 旧字段（dp 偏移），仅用于读取老配置迁移 */
+    val toastOffsetYDp: Int = 0,
+    /** 提示条窗口**绝对 X（像素）**；Int.MIN_VALUE = 从未拖动过（用默认位置） */
+    val toastRawX: Int = Int.MIN_VALUE,
+    /** 提示条窗口**绝对 Y（像素）** */
+    val toastRawY: Int = 0,
+    /** 后台收录提示：不透明度 0.3~1.0 */
+    val toastOpacity: Float = 1f,
+    /** 后台收录提示：是否显示左侧图标 */
+    val toastShowIcon: Boolean = true,
+    /** 后台收录提示：显示时长(ms) */
+    val toastDurationMs: Int = 800,
     /** Shizuku 真·后台剪贴板监听（需用户安装并授权 Shizuku） */
     val shizukuMonitor: Boolean = false,
+    /** 各平台 Cookie 使用决策：site.key -> "use" | "skip"；缺失 = 尚未决策（首次解析时弹窗询问） */
+    val cookieDecisions: Map<String, String> = emptyMap(),
 )
 
 data class CaptureRule(

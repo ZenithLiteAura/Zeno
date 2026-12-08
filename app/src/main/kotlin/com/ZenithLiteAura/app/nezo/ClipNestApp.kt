@@ -64,6 +64,8 @@ class ClipNestApp : Application() {
         runCatching { UpdateChecker.loadCached(this) }
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             runCatching { PlatformBridge.checkForUpdates(this, manual = false) }
+            // 匿名统计：默认关闭；用户同意后才会真正发请求（内部再判一次开关）
+            runCatching { com.ZenithLiteAura.app.nezo.platform.analytics.Analytics.reportOnStart(this) }
         }, 4_000L)
 
         // autostartService / bubble / shizukuMonitor 变化 → 同步服务与 Shizuku 监听

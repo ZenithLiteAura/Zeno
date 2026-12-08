@@ -7,6 +7,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -80,6 +82,10 @@ import top.yukonga.miuix.kmp.icon.extended.Paste
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 内部页面索引：0 主页、1 下载（dock 胶囊），2 设置（dock 圆钮）、3 识别规则（设置二级页）。 */
+// Nexio TabletTabTransitionSpec：旧页 1.0→0.98，新页 0.98→1.0，270ms
+private const val TAB_SCALE_MIN = 0.98f
+private const val TAB_DURATION_MS = 270
+
 private const val TAB_HOME = 0
 private const val TAB_DOWNLOAD = 1
 private const val TAB_SETTINGS = 2
@@ -188,7 +194,9 @@ fun ClipHomeScreen(
             }
             screen == NezoScreen.DownloadList -> showDownloadList = false
             screen == NezoScreen.Rules -> tab = TAB_SETTINGS
-            screen == NezoScreen.SettingsSub -> settingsRoute = SettingsRoute.Hub
+            screen == NezoScreen.SettingsSub ->
+                // 三级结构：三级页返回二级分类页，二级页返回一级 Hub
+                settingsRoute = settingsRoute.parent ?: SettingsRoute.Hub
         }
     }
 
@@ -234,9 +242,9 @@ fun ClipHomeScreen(
             showToast("现在是空的，没什么可清")
         } else {
             confirm = ConfirmState(
-                title = "清空全部收录？",
-                desc = "本机保存的 ${items.size} 条记录会全部删除，不可撤销（回收站不受影响）。",
-                confirmLabel = "清空",
+                title = "确定清空主页的 ${items.size} 条记录？",
+                desc = "清空后无法恢复。已下载并归档的条目在「回收站」里，不会被删。",
+                confirmLabel = "清空主页",
                 danger = true,
                 onConfirm = {
                     actions.clearAll()
@@ -395,11 +403,7 @@ fun ClipHomeScreen(
                             textStyle = MiuixTheme.textStyles.footnote1,
                         )
                     } else {
-                        if (screen == NezoScreen.Home) {
-                            IconButton(onClick = { showCapture = true }) {
-                                Icon(MiuixIcons.Paste, "手动收录", Modifier.size(21.dp))
-                            }
-                        }
+                        // 主页右上角不放「手动收录」：解析入口在下载页已经有了
                         if (screen == NezoScreen.Download) {
                             DownloadListEntry(
                                 activeCount = activeDownloads,
@@ -425,11 +429,21 @@ fun ClipHomeScreen(
                     targetState = screen,
                     transitionSpec = {
                         if (initialState.isPrimary && targetState.isPrimary) {
-                            // 一级页：淡入 + 轻微水平位移 240ms
-                            (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
-                                slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 16 }) togetherWith
-                                (fadeOut(tween(160)) +
-                                    slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 16 })
+                            // 一级页（主页 ↔ 下载）：照搬 Nexio 的 TabletTabTransitionSpec
+                            // 旧页 1.0→0.98 缩小 + 8dp 模糊 + 淡出；新页 0.98→1.0 放大 + 去模糊 + 淡入；270ms
+                            (
+                                fadeIn(tween(TAB_DURATION_MS, easing = FastOutSlowInEasing)) +
+                                    scaleIn(
+                                        initialScale = TAB_SCALE_MIN,
+                                        animationSpec = tween(TAB_DURATION_MS, easing = FastOutSlowInEasing),
+                                    )
+                                ).togetherWith(
+                                fadeOut(tween(TAB_DURATION_MS, easing = FastOutSlowInEasing)) +
+                                    scaleOut(
+                                        targetScale = TAB_SCALE_MIN,
+                                        animationSpec = tween(TAB_DURATION_MS, easing = FastOutSlowInEasing),
+                                    ),
+                            )
                         } else {
                             // 二级页进出：slide + fade 300ms
                             (fadeIn(tween(300, easing = FastOutSlowInEasing)) +
@@ -456,7 +470,7 @@ fun ClipHomeScreen(
                             onCopy = onCopy,
                             onOpenUrl = onOpenUrl,
                             onDownload = onDownload,
-                            onOpenDownload = {
+                    onOpenDownload = {
                                 showDownloadList = false
                                 pillTab = TAB_DOWNLOAD
                                 tab = TAB_DOWNLOAD
@@ -510,6 +524,24 @@ fun ClipHomeScreen(
                             LocalSettingsNavigate provides { route -> settingsRoute = route },
                         ) {
                             when (settingsRoute) {
+                                // 二级分类页（不是叶子设置页）
+                                SettingsRoute.CaptureCategory,
+                                SettingsRoute.DownloadCategory,
+                                SettingsRoute.DataCategory,
+                                SettingsRoute.AppearanceCategory,
+                                SettingsRoute.AboutCategory -> SettingsCategoryPage(
+                                    route = settingsRoute,
+                                    settings = settings,
+                                    rules = rules.size,
+                                    rulesEnabled = enabledRules,
+                                    itemCount = items.size,
+                                    starredCount = starredCount,
+                                    actions = actions,
+                                    onClearAll = requestClearAll,
+                                    onOpenCapture = { showCapture = true },
+                                    onOpenRules = { showDownloadList = false; tab = TAB_RULES },
+                                )
+
                                 SettingsRoute.Trash -> TrashPage(
                                     actions = actions,
                                     onToast = { message -> showToast(message) },

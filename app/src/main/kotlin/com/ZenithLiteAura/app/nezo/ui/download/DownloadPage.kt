@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -94,6 +95,64 @@ fun DownloadPage(
     var showNamingPicker by remember { mutableStateOf(false) }
     var showQualityPicker by remember { mutableStateOf(false) }
 
+    // 首次解析某平台时的 Cookie 询问：待弹窗的请求 + 触发它的那段输入
+    var pendingPrompt by remember { mutableStateOf<CookieGateResolver.Request?>(null) }
+    var pendingInput by remember { mutableStateOf("") }
+
+    // 记录用户对某平台的决策，并把选择应用到本次解析
+    fun decideAndResolve(request: CookieGateResolver.Request, text: String, use: Boolean) {
+        actions.updateSettings {
+            it.copy(cookieDecisions = CookieGateResolver.withDecision(it.cookieDecisions, request.site, use))
+        }
+        pendingPrompt = null
+        pendingInput = ""
+        controller.resolve(text, use)
+    }
+
+    // 登录取 Cookie：成功后记为「使用」并自动继续解析
+    val cookieLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val request = pendingPrompt ?: return@rememberLauncherForActivityResult
+        val ok = result.data?.getBooleanExtra(
+            com.ZenithLiteAura.app.nezo.platform.cookie.CookieLoginActivity.EXTRA_RESULT_OK,
+            false,
+        ) ?: false
+        if (ok) {
+            decideAndResolve(request, pendingInput, use = true)
+        } else {
+            // 登录取消/失败：本次不解析，也不写决策，下次还会再问
+            val msg = result.data?.getStringExtra(
+                com.ZenithLiteAura.app.nezo.platform.cookie.CookieLoginActivity.EXTRA_RESULT_MSG,
+            ).orEmpty()
+            if (msg.isNotEmpty() && msg != "已取消") onToast(msg)
+            pendingPrompt = null
+            pendingInput = ""
+        }
+    }
+
+    // 所有解析入口统一走这里：已决策的平台直接解析，未决策的先弹窗
+    fun startResolve(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) {
+            onToast("先粘一个作品链接")
+            return
+        }
+        when (
+            val gate = CookieGateResolver.decide(
+                input = trimmed,
+                settings = settings,
+                hasCookie = { com.ZenithLiteAura.app.nezo.platform.cookie.CookieStore.has(context, it) },
+            )
+        ) {
+            is CookieGateResolver.Gate.Go -> controller.resolve(trimmed, gate.useCookie)
+            is CookieGateResolver.Gate.Ask -> {
+                pendingInput = trimmed
+                pendingPrompt = gate.request
+            }
+        }
+    }
+
     // 解析失败：把平台返回的中文 message 用 Snackbar 抛出来
     LaunchedEffect(work) {
         val w = work ?: return@LaunchedEffect
@@ -150,13 +209,18 @@ fun DownloadPage(
                     // 次级操作在左，主操作（解析链接·蓝底）在右
                     TextButton(
                         text = "读剪贴板",
+                        // 次级操作也要有可见底色，否则在浅背景上看不出是按钮
+                        colors = ButtonDefaults.textButtonColors(
+                            color = cs.secondaryContainer,
+                            textColor = cs.onSecondaryContainer,
+                        ),
                         onClick = {
                             val text = readClipboard(context)
                             if (text.isNullOrBlank()) {
                                 onToast("剪贴板里没有文本")
                             } else {
                                 input = text
-                                controller.resolve(text)
+                                startResolve(text)
                             }
                         },
                         modifier = Modifier
@@ -164,14 +228,7 @@ fun DownloadPage(
                             .height(44.dp),
                     )
                     Button(
-                        onClick = {
-                            val text = input.trim()
-                            if (text.isEmpty()) {
-                                onToast("先粘一个作品链接（抖音 / 小红书 / B站 / 快手）")
-                            } else {
-                                controller.resolve(text)
-                            }
-                        },
+                        onClick = { startResolve(input) },
                         modifier = Modifier
                             .weight(1.7f)
                             .height(44.dp),
@@ -208,24 +265,116 @@ fun DownloadPage(
                     )
                 } else {
                     Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(MiuixIcons.Clear, null, Modifier.size(18.dp), tint = cs.error)
-                            Spacer(Modifier.width(8.dp))
-                            Column {
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(MiuixIcons.Clear, null, Modifier.size(18.dp), tint = cs.error)
+                                Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "解析失败",
                                     style = MiuixTheme.textStyles.headline2,
                                     color = cs.onSurface,
                                 )
-                                Text(
-                                    text = result.message.ifBlank { "这个作品暂时拿不到，换个链接试试" },
-                                    style = MiuixTheme.textStyles.footnote2,
-                                    color = cs.onSurfaceVariantSummary,
+                            }
+                            Text(
+                                text = result.message.ifBlank { "这个作品暂时拿不到，换个链接试试" },
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = cs.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                // 不写死高度：固定 42dp 会把文字下半截裁掉
+                                Button(
+                                    onClick = { startResolve(input) },
+                                    colors = ButtonDefaults.buttonColorsPrimary(),
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                                ) { Text("重试解析", style = MiuixTheme.textStyles.button) }
+                                TextButton(
+                                    text = "从剪贴板重试",
+                                    onClick = {
+                                        val text = readClipboard(context)
+                                        if (text.isNullOrBlank()) onToast("剪贴板里没有文本")
+                                        else { input = text; startResolve(text) }
+                                    },
+                                    colors = ButtonDefaults.textButtonColors(
+                                        color = cs.secondaryContainer,
+                                        textColor = cs.onSecondaryContainer,
+                                    ),
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                                 )
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // 首次解析该平台：问用户是否使用 Cookie
+    val prompt = pendingPrompt
+    if (prompt != null) {
+        OverlayDialog(
+            show = true,
+            title = "${prompt.site.label} 是否使用 Cookie？",
+            // 点外部/返回按「不用」处理，避免卡住流程
+            onDismissRequest = { decideAndResolve(prompt, pendingInput, use = false) },
+        ) {
+            Column {
+                Text(
+                    text = when (prompt.need) {
+                        com.ZenithLiteAura.app.nezo.platform.cookie.CookieStore.CookieNeed.REQUIRED ->
+                            "该平台多数作品必须登录才能下载。"
+                        com.ZenithLiteAura.app.nezo.platform.cookie.CookieStore.CookieNeed.QUALITY ->
+                            "不登录也能下载，但登录后才有更高画质。"
+                        else -> "部分站点需要登录，登录后画质可能更好。"
+                    },
+                    style = MiuixTheme.textStyles.body1,
+                    color = cs.onSurface,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+                // 主操作：已配置就直接用；没配置就去登录获取
+                Button(
+                    onClick = {
+                        if (prompt.hasCookie) {
+                            decideAndResolve(prompt, pendingInput, use = true)
+                        } else {
+                            val act = context as? android.app.Activity
+                            if (act == null) {
+                                onToast("无法打开登录页")
+                                return@Button
+                            }
+                            cookieLauncher.launch(
+                                com.ZenithLiteAura.app.nezo.platform.cookie.CookieLoginActivity
+                                    .intent(act, prompt.site),
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .heightIn(min = 44.dp),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) {
+                    Text(
+                        text = if (prompt.hasCookie) "使用 Cookie" else "登录并使用 Cookie",
+                        style = MiuixTheme.textStyles.button,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    text = "不用，直接解析",
+                    onClick = { decideAndResolve(prompt, pendingInput, use = false) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .heightIn(min = 44.dp),
+                    colors = ButtonDefaults.textButtonColors(
+                        color = cs.secondaryContainer,
+                        textColor = cs.onSecondaryContainer,
+                    ),
+                )
+                Spacer(Modifier.height(8.dp))
             }
         }
     }
@@ -398,11 +547,11 @@ private fun WorkCard(
             ) {
                 Icon(MiuixIcons.Download, null, Modifier.size(17.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(if (isImage) "下载全部图片 ZIP" else "下载视频 ZIP")
+                Text(if (isImage) "打包下载全部图片（ZIP）" else "下载视频（ZIP）")
             }
             Spacer(Modifier.height(8.dp))
             TextButton(
-                text = if (isImage) "逐个下载图片" else "直接保存视频文件",
+                text = if (isImage) "逐张下载图片到相册" else "保存视频到相册",
                 onClick = { if (isImage) onImagesOneByOne() else onVideo() },
                 modifier = Modifier.fillMaxWidth(),
             )

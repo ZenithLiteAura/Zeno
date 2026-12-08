@@ -58,8 +58,15 @@ interface DownloadController {
     val resolving: StateFlow<Boolean>
     val tasks: StateFlow<List<DownloadTaskUi>>
 
-    /** 解析一段链接/分享文案（异步，结果回 [work]） */
+    /** 解析一段链接/分享文案（异步，结果回 [work]）；默认带 Cookie */
     fun resolve(text: String)
+
+    /**
+     * 解析并显式指定是否带 Cookie。
+     *
+     * @param useCookie false = 全程不带 Cookie（即使本地已配置），用于用户在弹窗里选了「不用」
+     */
+    fun resolve(text: String, useCookie: Boolean)
 
     /** 清掉当前解析结果 */
     fun clearWork()
@@ -106,6 +113,10 @@ object StubDownloadController : DownloadController {
     override val tasks: StateFlow<List<DownloadTaskUi>> = _tasks.asStateFlow()
 
     override fun resolve(text: String) {
+        resolve(text, useCookie = true)
+    }
+
+    override fun resolve(text: String, useCookie: Boolean) {
         _work.value = DownloadWorkUi(ok = false, message = "下载模块尚未就绪")
     }
 

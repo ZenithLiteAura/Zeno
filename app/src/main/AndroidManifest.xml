@@ -1,42 +1,42 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
 
-    <!-- Android 11+ 包可见性：不加会把「已装 Shizuku」误判成「未安装」 -->
+    <!-- Android 11+ 鍖呭彲瑙佹€э細涓嶅姞浼氭妸銆屽凡瑁?Shizuku銆嶈鍒ゆ垚銆屾湭瀹夎銆?-->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
-    <!-- 通知：前台服务常驻通知 + 收录成功提示（Android 13+ 运行时权限） -->
-    <!-- Shizuku：用于「把 Service 跑在 shell 进程里读剪贴板」的授权接口 -->
+    <!-- 閫氱煡锛氬墠鍙版湇鍔″父椹婚€氱煡 + 鏀跺綍鎴愬姛鎻愮ず锛圓ndroid 13+ 杩愯鏃舵潈闄愶級 -->
+    <!-- Shizuku锛氱敤浜庛€屾妸 Service 璺戝湪 shell 杩涚▼閲岃鍓创鏉裤€嶇殑鎺堟潈鎺ュ彛 -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
-    <!-- 抖音解析与媒体下载 -->
+    <!-- 鎶栭煶瑙ｆ瀽涓庡獟浣撲笅杞?-->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- 下载用前台服务（Android 14+ 需要 dataSync 类型） -->
+    <!-- 涓嬭浇鐢ㄥ墠鍙版湇鍔★紙Android 14+ 闇€瑕?dataSync 绫诲瀷锛?-->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!-- Android 9 及以下写公有目录（MediaStore 从 29 起免权限） -->
+    <!-- Android 9 鍙婁互涓嬪啓鍏湁鐩綍锛圡ediaStore 浠?29 璧峰厤鏉冮檺锛?-->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- 前台服务：常驻监听服务需要 specialUse 子类型（Android 14+ 强制） -->
+    <!-- 鍓嶅彴鏈嶅姟锛氬父椹荤洃鍚湇鍔￠渶瑕?specialUse 瀛愮被鍨嬶紙Android 14+ 寮哄埗锛?-->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <!-- 开机自启：重启后恢复监听服务 -->
+    <!-- 寮€鏈鸿嚜鍚細閲嶅惎鍚庢仮澶嶇洃鍚湇鍔?-->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- 悬浮球：Android 10+ 后台读剪贴板的现实解法（点击时抢一次前台） -->
+    <!-- 鎮诞鐞冿細Android 10+ 鍚庡彴璇诲壀璐存澘鐨勭幇瀹炶В娉曪紙鐐瑰嚮鏃舵姠涓€娆″墠鍙帮級 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- root/系统应用增强：装进 /system/priv-app 后才有（普通安装拿不到，系统直接忽略） -->
+    <!-- root/绯荤粺搴旂敤澧炲己锛氳杩?/system/priv-app 鍚庢墠鏈夛紙鏅€氬畨瑁呮嬁涓嶅埌锛岀郴缁熺洿鎺ュ拷鐣ワ級 -->
     <uses-permission
         android:name="android.permission.READ_CLIPBOARD_IN_BACKGROUND"
         tools:ignore="ProtectedPermissions" />
 
-    <!-- 电池白名单：避免国产 ROM 把常驻服务回收 -->
+    <!-- 鐢垫睜鐧藉悕鍗曪細閬垮厤鍥戒骇 ROM 鎶婂父椹绘湇鍔″洖鏀?-->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
@@ -60,7 +60,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 崩溃诊断页：独立进程 + 纯 Android 视图，Compose/MiUiX 崩了也能显示 -->
+        <!-- 宕╂簝璇婃柇椤碉細鐙珛杩涚▼ + 绾?Android 瑙嗗浘锛孋ompose/MiUiX 宕╀簡涔熻兘鏄剧ず -->
         <activity
             android:name=".CrashActivity"
             android:exported="false"
@@ -69,7 +69,7 @@
             android:process=":crash"
             android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
 
-        <!-- 通路 B：分享到Nezo（最可靠的后台收录方式，零权限） -->
+        <!-- 閫氳矾 B锛氬垎浜埌Nezo锛堟渶鍙潬鐨勫悗鍙版敹褰曟柟寮忥紝闆舵潈闄愶級 -->
         <activity
             android:name=".platform.ShareReceiverActivity"
             android:exported="true"
@@ -84,7 +84,13 @@
             </intent-filter>
         </activity>
 
-        <!-- 通路 C：透明一键收录页（悬浮球 / 通知按钮拉起，抢一次前台读剪贴板后立即关闭） -->
+        <!-- 閫氳矾 C锛氶€忔槑涓€閿敹褰曢〉锛堟偓娴悆 / 閫氱煡鎸夐挳鎷夎捣锛屾姠涓€娆″墠鍙拌鍓创鏉垮悗绔嬪嵆鍏抽棴锛?-->
+        <activity
+            android:name=".platform.cookie.CookieLoginActivity"
+            android:exported="false"
+            android:label="登录获取 Cookie"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <activity
             android:name=".platform.QuickCaptureActivity"
             android:exported="false"
@@ -93,24 +99,24 @@
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
-        <!-- 常驻前台服务：常驻通知（暂停/继续、一键收录、打开Nezo）+ 保活悬浮球 -->
+        <!-- 甯搁┗鍓嶅彴鏈嶅姟锛氬父椹婚€氱煡锛堟殏鍋?缁х画銆佷竴閿敹褰曘€佹墦寮€Nezo锛? 淇濇椿鎮诞鐞?-->
         <service
             android:name=".platform.MonitorService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|dataSync">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="clipboard-capture" />
         </service>
 
 
-        <!-- 下载前台服务：解析结果下载 / ZIP 打包，带进度通知 -->
+        <!-- 涓嬭浇鍓嶅彴鏈嶅姟锛氳В鏋愮粨鏋滀笅杞?/ ZIP 鎵撳寘锛屽甫杩涘害閫氱煡 -->
         <service
             android:name=".platform.download.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- 开机自启 / 应用更新后恢复监听服务 -->
+        <!-- 寮€鏈鸿嚜鍚?/ 搴旂敤鏇存柊鍚庢仮澶嶇洃鍚湇鍔?-->
         <receiver
             android:name=".platform.BootReceiver"
             android:enabled="true"
@@ -121,7 +127,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Shizuku API 的 binder 接收入口（Shizuku 应用通过它把 shell 服务的 binder 递给我们） -->
+        <!-- Shizuku API 鐨?binder 鎺ユ敹鍏ュ彛锛圫hizuku 搴旂敤閫氳繃瀹冩妸 shell 鏈嶅姟鐨?binder 閫掔粰鎴戜滑锛?-->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
@@ -129,7 +135,7 @@
             android:exported="true"
             android:multiprocess="false" />
 
-        <!-- 导出：把文本写成缓存文件后通过 FileProvider 分享出去 -->
+        <!-- 瀵煎嚭锛氭妸鏂囨湰鍐欐垚缂撳瓨鏂囦欢鍚庨€氳繃 FileProvider 鍒嗕韩鍑哄幓 -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -139,5 +145,14 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- 仅调试：adb 广播注入剪贴板 / 测试 yt-dlp -->
+        <receiver
+            android:name=".platform.DebugClipReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.clipnest.DEBUG_SET_CLIP" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

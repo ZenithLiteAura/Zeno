@@ -24,11 +24,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.clipnest.core.ClipItem
 import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -64,10 +67,13 @@ fun DetailSheet(
 
     OverlayBottomSheet(
         show = item != null,
-        title = data?.let { it.author.ifBlank { it.platformName.ifBlank { "详情" } } } ?: "详情",
+        // 顶部不再放 UP 主名，标题交给内容区的大标题承担
+        title = "",
         onDismissRequest = onDismiss,
     ) {
         val content = data ?: return@OverlayBottomSheet
+        // 原文默认收起，手动点开
+        var rawExpanded by remember(content.id) { mutableStateOf(false) }
         Column(
             modifier = Modifier
                 .heightIn(max = 460.dp)
@@ -81,7 +87,18 @@ fun DetailSheet(
                 maxLines = 5,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(6.dp))
+            // UP 主名放标题下面
+            if (content.author.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = content.author,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = cs.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = content.platformName.ifBlank { content.platform },
@@ -153,38 +170,69 @@ fun DetailSheet(
             }
 
             Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("原文", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
-                Spacer(Modifier.width(6.dp))
-                TextButton(text = "复制全文", onClick = { onCopyRaw(content) })
-            }
-            Text(
-                text = content.raw.ifBlank { content.title },
-                style = MonoStyle.copy(fontSize = MiuixTheme.textStyles.footnote2.fontSize),
-                color = cs.onSurfaceVariantSummary,
+            // 「原文」默认收起：整行可点展开，右侧箭头给状态提示，
+            // 「复制全文」就放在展开这一行的右边，不用滚到底找
+            val chevronRotation by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (rawExpanded) 90f else 0f,
+                label = "rawChevron",
+            )
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(cs.surfaceContainer)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            )
-            if (content.rate.isNotBlank() || content.extra.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
+                    .clickable { rawExpanded = !rawExpanded }
+                    .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = MiuixIcons.ChevronForward,
+                    contentDescription = if (rawExpanded) "收起原文" else "展开原文",
+                    modifier = Modifier
+                        .size(15.dp)
+                        .rotate(chevronRotation),
+                    tint = cs.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.width(5.dp))
                 Text(
-                    text = listOf(
-                        content.rate.takeIf { it.isNotBlank() }?.let { "rate $it" } ?: "",
-                        content.extra.takeIf { it.isNotBlank() } ?: "",
-                    ).filter { it.isNotEmpty() }.joinToString("   "),
+                    text = "原文",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = cs.onSurfaceVariantSummary,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "复制全文",
+                    onClick = { onCopyRaw(content) },
+                    minWidth = 0.dp,
+                    minHeight = 30.dp,
+                    textStyle = MiuixTheme.textStyles.footnote1,
+                    // 透明底 + 主色字：轻量文字操作，不跟主按钮抢视觉
+                    colors = ButtonDefaults.textButtonColors(
+                        color = androidx.compose.ui.graphics.Color.Transparent,
+                        textColor = cs.primary,
+                    ),
+                )
+            }
+            if (rawExpanded) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = content.raw.ifBlank { content.title },
                     style = MonoStyle.copy(fontSize = MiuixTheme.textStyles.footnote2.fontSize),
                     color = cs.onSurfaceVariantSummary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(cs.surfaceContainer)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                 )
             }
             Spacer(Modifier.height(14.dp))
-            // 一键发送到下载页：只对支持的平台显示
+            // 一键发送到下载页：主操作，用主色蓝强调
             if (onDownload != null && canDownload(content)) {
                 Button(
                     onClick = { onDownload(content) },
                     modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
                 ) {
                     Icon(MiuixIcons.Download, null, Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))

@@ -21,6 +21,8 @@ data class DouyinWork(
     /** 例如 1080p；拿不到留空 */
     val videoQuality: String = "",
     val videoSize: Long = 0,
+    /** DASH 分离流的音频轨地址；为空表示视频自带音轨（抖音走原生解析，一般为空） */
+    val videoAudioUrl: String = "",
     /** 可选清晰度列表（从高到低）；拿不到多档时只有 1 条，图文作品为空 */
     val qualities: List<MediaQuality> = emptyList(),
     /** 默认选中清晰度 label（与 [videoQuality] 同值） */

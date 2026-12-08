@@ -1,14 +1,1 @@
-﻿{
-  "enabled": true,
-  "id": "nezo-0001",
-  "updatedAt": "2026-11-20T07:14:10.595182Z",
-  "level": "info",
-  "title": { "zh": "Nezo 2.9 已发布", "en": "Nezo 2.9 is out" },
-  "body": { "zh": "本次更新：下载完成自动校验并移入回收站、首页长按多选一键下载、日志与诊断（实时日志/历史记录）、后台收录提示重做、Shizuku 兼容修复。\n近期正在筹划一个重大更新，短期内不会再更新。", "en": "Downloads are verified and archived to Trash, long-press multi-select on Home, in-app diagnostics, refined capture toast, Shizuku fixes.\nA major update is being planned; no more updates in the short term." },
-  "url": "https://github.com/ZenithLiteAura/Zeno/releases",
-  "startAt": "",
-  "endAt": "",
-  "minVersion": "",
-  "maxVersion": "",
-  "once": true
-}
+{"enabled":true,"id":"ann-1795192905358","updatedAt":"2026-11-20T16:41:45.358920Z","level":"critical","titleZh":"关于后续版本更新计划的公告","titleEn":"关于后续版本更新计划的公告","bodyZh":"当前版本 2.9.2 若未发现恶性 Bug，近期将不再更新版本。\n\n接下来，将把主要精力集中到下一个大版本的开发工作中。下一次更新将是一次「大大大版本」更新。\n\n在此期间，如发现问题，欢迎通过 Issues 反馈；对于严重问题，我们将以补丁形式进行修复。\n\n感谢大家的理解与支持。\n","bodyEn":"当前版本 2.9.2 若未发现恶性 Bug，近期将不再更新版本。\n\n接下来，将把主要精力集中到下一个大版本的开发工作中。下一次更新将是一次「大大大版本」更新。\n\n在此期间，如发现问题，欢迎通过 Issues 反馈；对于严重问题，我们将以补丁形式进行修复。\n\n感谢大家的理解与支持。\n","url":"","startAt":"","endAt":"","minVersion":"","maxVersion":"","once":true}
