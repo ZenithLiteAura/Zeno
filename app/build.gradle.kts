@@ -12,8 +12,8 @@ android {
         applicationId = "com.ZenithLiteAura.app.nezo"
         minSdk = 26
         targetSdk = 37
-        versionCode = 29
-        versionName = "3.0"
+        versionCode = 30
+        versionName = "3.1"
 
         // Chaquopy（内嵌 Python，跑 yt-dlp）要求显式声明 ABI
         ndk {
