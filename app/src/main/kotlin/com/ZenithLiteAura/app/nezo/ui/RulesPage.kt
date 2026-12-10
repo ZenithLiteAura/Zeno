@@ -35,6 +35,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 
 /**
  * 识别规则页：粘贴一段文本 → preview 出字段表 → 9 条内置规则开关。
@@ -60,7 +61,17 @@ fun RulesPage(
         contentPadding = pageContentPadding(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item(key = "try-title") { SmallTitle(text = "粘贴一段分享文本试试") }
+        item(key = "try-title") {
+            // 标题直接当结论用：解析完就在这里显示结果，不再占一行状态文字
+            // 先取到局部变量，delegated property 没法智能转换
+            val hitItem = result?.item
+            val headline = when {
+                failed -> "没识别到，检查一下文案"
+                hitItem != null -> "已识别：" + hitItem.platformName.ifBlank { hitItem.platform }
+                else -> "粘贴一段分享文本试试"
+            }
+            SmallTitle(text = headline)
+        }
         item(key = "try-card") {
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 TextField(
@@ -76,7 +87,28 @@ fun RulesPage(
                     minLines = 3,
                 )
                 Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // 两个按钮平分整行、靠右：主操作在右，次要操作在左
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        text = "填入示例",
+                        onClick = {
+                            text = rules.firstOrNull { it.id == "douyin-share" }?.sample
+                                ?: rules.firstOrNull()?.sample ?: ""
+                            failed = false
+                        },
+                        modifier = Modifier.weight(1f),
+                        minWidth = 0.dp,
+                        minHeight = 36.dp,
+                        textStyle = MiuixTheme.textStyles.footnote1,
+                        colors = ButtonDefaults.textButtonColors(
+                            color = cs.secondaryContainer,
+                            textColor = cs.onSecondaryContainer,
+                        ),
+                    )
                     TextButton(
                         text = "解析看看",
                         onClick = {
@@ -89,26 +121,21 @@ fun RulesPage(
                             val hit = actions.preview(value).firstOrNull { it.matched && it.item != null }
                             result = hit
                             failed = hit == null
-                            if (hit == null) onToast("没识别到平台分享文案")
+                            // 结果用提示说明，详情看下方结果卡片
+                            val hitItem = hit?.item
+                            onToast(
+                                if (hitItem == null) "没识别到平台分享文案"
+                                else "已识别：" + hitItem.platformName.ifBlank { hitItem.platform }
+                            )
                         },
-                    )
-                    TextButton(
-                        text = "填入示例",
-                        onClick = {
-                            text = rules.firstOrNull { it.id == "douyin-share" }?.sample
-                                ?: rules.firstOrNull()?.sample ?: ""
-                            failed = false
-                        },
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = when {
-                            failed -> "未命中"
-                            result != null -> "已命中"
-                            else -> "只在本地解析"
-                        },
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = if (failed) cs.error else cs.onSurfaceVariantSummary,
+                        modifier = Modifier.weight(1f),
+                        minWidth = 0.dp,
+                        minHeight = 36.dp,
+                        textStyle = MiuixTheme.textStyles.footnote1,
+                        colors = ButtonDefaults.textButtonColors(
+                            color = cs.primary,
+                            textColor = cs.onPrimary,
+                        ),
                     )
                 }
             }

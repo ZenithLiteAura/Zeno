@@ -107,10 +107,17 @@ object YtDlpResolver {
                 MediaQuality(
                     label = "${f.height}p",
                     url = f.url,
-                    size = f.filesize,
+                    // 体积：精确值 → yt-dlp 估算值 → 按码率×时长估算
+                    size = estimateSize(f, work.duration),
                 )
             }
             .toList()
+
+        // 诊断：formats 总量 vs 过滤后档数，排查「只有一档」时能直接看出被哪步筛掉
+        PlatformLog.info(
+            "yt-dlp 格式：原始 ${work.formats.size} 条 → 清晰度 ${qualities.size} 档" +
+                qualities.joinToString(prefix = " [", postfix = "]") { it.label }
+        )
 
         // 直链优先：取最高清的那条，拿不到就用 directUrl
         // 优先用 Python 侧合并出的「带音轨」直链；它由 bestvideo+bestaudio 得到，
@@ -146,8 +153,7 @@ object YtDlpResolver {
         )
     }
 
-    private fun buildErrorMessage(code: String, raw: String, label: String): String = when (code) {
-        "cookie_required" ->
+    private fun buildErrorMessage(code: String, raw: String, label: String): String = when (code) {        "cookie_required" ->
             "$label 需要登录才能解析。请到 设置 → 收录 → Cookie 管理 配置该站点的 Cookie。"
         "unavailable" -> "作品不可用（可能已删除或仅特定地区可见）"
         "unsupported" -> "暂不支持该链接"
@@ -157,4 +163,21 @@ object YtDlpResolver {
         "python_init_failed" -> "解析组件初始化失败：$raw"
         else -> raw.ifEmpty { "解析失败" }
     }
+}
+
+/**
+ * 估算某一档的体积。
+ *
+ * 优先级：yt-dlp 的精确值 → 它的估算值 → 用码率和时长算。
+ * B站 这类站点的 `filesize` 常年为空，只有 `tbr`，所以最后一档兜底很重要；
+ * 估算结果四舍五入到 0.1MB 量级，界面上标"约"。
+ */
+private fun estimateSize(f: YtDlpFormat, durationSec: Double): Long {
+    if (f.filesize > 0) return f.filesize
+    if (f.filesizeApprox > 0) return f.filesizeApprox
+    if (f.tbr > 0 && durationSec > 1) {
+        // tbr 单位是 kbit/s；÷8 得 KB/s，×1000 转字节，再乘时长
+        return ((f.tbr * 1000.0 / 8.0) * durationSec).toLong()
+    }
+    return 0L
 }

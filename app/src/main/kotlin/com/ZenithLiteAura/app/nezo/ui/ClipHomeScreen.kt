@@ -16,6 +16,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import kotlinx.coroutines.withTimeoutOrNull
@@ -80,6 +83,9 @@ import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.icon.extended.ListView
 import top.yukonga.miuix.kmp.icon.extended.Paste
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
 
 /** 内部页面索引：0 主页、1 下载（dock 胶囊），2 设置（dock 圆钮）、3 识别规则（设置二级页）。 */
 // Nexio TabletTabTransitionSpec：旧页 1.0→0.98，新页 0.98→1.0，270ms
@@ -131,14 +137,25 @@ fun ClipHomeScreen(
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    val snackbar = remember { SnackbarHostState() }
+    // 顶部提示条：自己维护文本，位置和尺寸完全可控
+    var toastText by remember { mutableStateOf<String?>(null) }
+    var toastSeq by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val announcement by PlatformBridge.announcementFlow.collectAsState()
 
     fun showToast(message: String) {
         if (message.isBlank()) return
-        scope.launch { snackbar.showSnackbar(message) }
+        toastText = message
+        toastSeq++
+    }
+
+    // 2 秒后自动收起；toastSeq 变化就重置计时
+    LaunchedEffect(toastSeq) {
+        if (toastText != null) {
+            kotlinx.coroutines.delay(2000)
+            toastText = null
+        }
     }
 
     LaunchedEffect(lastCaptured?.id) {
@@ -414,7 +431,8 @@ fun ClipHomeScreen(
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar, modifier = Modifier.padding(bottom = 24.dp)) },
+        // 自己叠一层放在顶部，见下方 BoxWithConstraints
+        snackbarHost = {},
     ) { padding ->
         CompositionLocalProvider(
             LocalDockVisible provides dockVisible,
@@ -523,14 +541,42 @@ fun ClipHomeScreen(
                         NezoScreen.SettingsSub -> CompositionLocalProvider(
                             LocalSettingsNavigate provides { route -> settingsRoute = route },
                         ) {
-                            when (settingsRoute) {
+                            // 二级分类页 <-> 三级设置页 都属于 SettingsSub，
+                            // 外层 AnimatedContent 的 key 没变化就不会播动画，
+                            // 这里按 settingsRoute 再套一层，才有进退场过渡。
+                            AnimatedContent(
+                                targetState = settingsRoute,
+                                transitionSpec = {
+                                    // targetState.parent == initialState 说明在往更深的页面走
+                                    val deeper = targetState.parent == initialState
+                                    if (deeper) {
+                                        (
+                                            slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 8 } +
+                                                fadeIn(tween(300, easing = FastOutSlowInEasing))
+                                            ).togetherWith(
+                                            slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 12 } +
+                                                fadeOut(tween(200))
+                                        )
+                                    } else {
+                                        (
+                                            slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 12 } +
+                                                fadeIn(tween(300, easing = FastOutSlowInEasing))
+                                            ).togetherWith(
+                                            slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 8 } +
+                                                fadeOut(tween(200))
+                                        )
+                                    }
+                                },
+                                label = "settingsRoute",
+                            ) { route ->
+                            when (route) {
                                 // 二级分类页（不是叶子设置页）
                                 SettingsRoute.CaptureCategory,
                                 SettingsRoute.DownloadCategory,
                                 SettingsRoute.DataCategory,
                                 SettingsRoute.AppearanceCategory,
                                 SettingsRoute.AboutCategory -> SettingsCategoryPage(
-                                    route = settingsRoute,
+                                    route = route,
                                     settings = settings,
                                     rules = rules.size,
                                     rulesEnabled = enabledRules,
@@ -574,13 +620,14 @@ fun ClipHomeScreen(
                                 )
 
                                 else -> SettingsDetailPage(
-                                    route = settingsRoute,
+                                    route = route,
                                     settings = settings,
                                     itemCount = items.size,
                                     actions = actions,
                                     onClearAll = requestClearAll,
                                     onToast = { message -> showToast(message) },
                                 )
+                            }
                             }
                         }
                         }
@@ -681,6 +728,54 @@ fun ClipHomeScreen(
                         },
                     )
                 }
+
+            }
+        }
+
+        // 顶部提示条：用 Popup 相对窗口定位，才能真正贴到状态栏下方
+        val toastNow = toastText
+        val toastShown = remember { mutableStateOf("") }
+        if (toastNow != null) toastShown.value = toastNow
+        if (toastNow != null) {
+            androidx.compose.ui.window.Popup(
+                alignment = Alignment.TopCenter,
+                offset = androidx.compose.ui.unit.IntOffset(0, 150),
+                properties = androidx.compose.ui.window.PopupProperties(
+                    focusable = false,
+                    dismissOnClickOutside = false,
+                    dismissOnBackPress = false,
+                ),
+            ) {
+                // 进场动画：Popup 本身是硬弹出的，这里补淡入 + 轻微下滑
+                val appear = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(Unit) {
+                    appear.animateTo(
+                        1f,
+                        androidx.compose.animation.core.tween(
+                            180,
+                            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                        ),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .graphicsLayer {
+                            alpha = appear.value
+                            translationY = (1f - appear.value) * -32f
+                        }
+                        .clip(RoundedCornerShape(20.dp))
+                        // 反色：深色主题白底黑字，浅色主题黑底白字
+                        .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.94f))
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = toastShown.value,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.surface,
+                        maxLines = 3,
+                    )
+                }
             }
         }
 
@@ -738,6 +833,7 @@ fun ClipHomeScreen(
                 },
             )
         }
+
     }
 }
 

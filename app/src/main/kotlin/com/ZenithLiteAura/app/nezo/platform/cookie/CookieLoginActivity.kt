@@ -122,10 +122,7 @@ class CookieLoginActivity : ComponentActivity() {
         desktopMode = !desktopMode
         runCatching {
             view.settings.userAgentString = if (desktopMode) DESKTOP_UA else mobileUa
-            // 电脑版页面很宽，开双指缩放才能看清登录按钮（缩放控件本身不显示）
-            view.settings.setSupportZoom(desktopMode)
-            view.settings.builtInZoomControls = desktopMode
-            view.settings.displayZoomControls = false
+            // 缩放两种模式都保持开启（见 createWebView）
         }
         val current = view.url.orEmpty()
         val atHome = current.isBlank() ||
@@ -198,13 +195,13 @@ class CookieLoginActivity : ComponentActivity() {
             // 让页面按移动版渲染，避免桌面版在小屏上缩成一团
             useWideViewPort = true
             loadWithOverviewMode = true
+            // 两种 UA 模式都允许双指缩放：二维码/登录按钮太小的时候要能放大
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
         }
-        // 初始就是电脑版时（如小红书），立刻套上桌面 UA 并开缩放
         if (desktopMode) {
             view.settings.userAgentString = DESKTOP_UA
-            view.settings.setSupportZoom(true)
-            view.settings.builtInZoomControls = true
-            view.settings.displayZoomControls = false
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)

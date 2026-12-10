@@ -77,6 +77,12 @@ fun SettingsPage(
         item(key = "categories") {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column {
+                    // 权限放在最上面：常用操作，一行就够
+                    SettingsNavRow(
+                        icon = MiuixIcons.Ok,
+                        title = "权限",
+                        onClick = { navigate(SettingsRoute.Permissions) },
+                    )
                     settingsCategories.forEach { category ->
                         SettingsNavRow(
                             icon = category.icon,
@@ -201,19 +207,22 @@ fun SettingsCategoryPage(
                             },
                         )
                     }
-                    // 「收录」分类的两个动作型入口
-                    if (route == SettingsRoute.CaptureCategory) {
+
+                    }
+                }
+            }
+        }
+
+        // 「收录」分类下方单独一块：识别规则
+        if (route == SettingsRoute.CaptureCategory) {
+            item(key = "rules-entry") {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column {
                         SettingsNavRow(
                             icon = MiuixIcons.Tune,
-                            title = "识别规则（高级）",
+                            title = "识别规则",
                             onClick = onOpenRules,
                         )
-                        SettingsNavRow(
-                            icon = MiuixIcons.Paste,
-                            title = "手动粘贴收录",
-                            onClick = onOpenCapture,
-                        )
-                    }
                     }
                 }
             }

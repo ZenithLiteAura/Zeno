@@ -50,6 +50,8 @@ fun RemoteImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    /** 加载中/失败时的占位底色；全屏查看等场景传 Color.Transparent 避免出现灰块 */
+    placeholderColor: androidx.compose.ui.graphics.Color = MiuixTheme.colorScheme.surfaceVariant,
 ) {
     val cs = MiuixTheme.colorScheme
     var bitmap by remember(url) { mutableStateOf(RemoteImageCache.lru.get(url)) }
@@ -64,7 +66,7 @@ fun RemoteImage(
     }
 
     Box(
-        modifier = modifier.background(cs.surfaceVariant),
+        modifier = modifier.background(placeholderColor),
         contentAlignment = Alignment.Center,
     ) {
         val bmp = bitmap
@@ -82,6 +84,17 @@ fun RemoteImage(
 }
 
 private fun loadBitmap(url: String): Bitmap? = runCatching {
+    // B站等 CDN 的封面常给 http:// 地址，Android 9+ 默认禁止明文流量会直接失败。
+    // 先按原地址试，失败再换 https 重试一次。
+    decodeFrom(url) ?: if (url.startsWith("http://", ignoreCase = true)) {
+        decodeFrom("https://" + url.substring("http://".length))
+    } else {
+        null
+    }
+}.getOrNull()
+
+/** 真正发请求并解码；失败返回 null。 */
+private fun decodeFrom(url: String): Bitmap? = runCatching {
     val conn = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 12_000
         readTimeout = 15_000

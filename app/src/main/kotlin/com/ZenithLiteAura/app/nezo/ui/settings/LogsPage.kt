@@ -71,6 +71,8 @@ import top.yukonga.miuix.kmp.icon.extended.Notes
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.ZenithLiteAura.app.nezo.ui.common.OptionCardGap
+import com.ZenithLiteAura.app.nezo.ui.common.OptionCardRow
 
 private val LEVELS = listOf("DEBUG", "INFO", "WARN", "ERROR")
 private val CHANNELS = listOf("app" to "本应用", "system" to "系统")
@@ -520,12 +522,16 @@ fun LogsPage(
         OverlayDialog(
             show = true,
             title = "严重程度",
+            summary = "低于该级别的日志不再显示",
+            maxWidth = 400.dp,
             onDismissRequest = { showLevelPicker = false },
         ) {
             Column {
                 LEVELS.forEach { value ->
-                    SettingsOptionRow(
+                    OptionCardRow(
                         title = value,
+                        subtitle = levelHint(value),
+                        badge = value.take(1),
                         selected = level == value,
                         onClick = {
                             level = value
@@ -533,6 +539,7 @@ fun LogsPage(
                             LogGateway.setMinLevel(value)
                         },
                     )
+                    Spacer(Modifier.height(OptionCardGap))
                 }
             }
         }
@@ -543,12 +550,16 @@ fun LogsPage(
         OverlayDialog(
             show = true,
             title = "渠道",
+            summary = "切换渠道会重新开始采集",
+            maxWidth = 400.dp,
             onDismissRequest = { showChannelPicker = false },
         ) {
             Column {
                 CHANNELS.forEach { option ->
-                    SettingsOptionRow(
+                    OptionCardRow(
                         title = option.second,
+                        subtitle = option.first,
+                        badge = option.first.take(1).uppercase(),
                         selected = channel == option.first,
                         onClick = {
                             channel = option.first
@@ -751,3 +762,12 @@ private fun writeTextToUri(context: Context, uri: Uri, text: String): Boolean = 
     stream.use { it.write(text.toByteArray()) }
     true
 }.getOrDefault(false)
+
+/** 日志级别的白话说明。 */
+private fun levelHint(level: String): String = when (level) {
+    "DEBUG" -> "全部输出，含调试细节"
+    "INFO" -> "常规运行信息"
+    "WARN" -> "只看异常苗头"
+    "ERROR" -> "只看报错"
+    else -> ""
+}

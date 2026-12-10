@@ -20,6 +20,9 @@ internal fun MediaWork.toDouyinWork(): DouyinWork = DouyinWork(
     videoQuality = videoQuality,
     videoSize = videoSize,
     videoAudioUrl = videoAudioUrl,
+    // 这两个曾经漏掉：导致下载页「清晰度」只显示当前一档，选不到其它档
+    qualities = qualities,
+    selectedQuality = selectedQuality.ifBlank { videoQuality },
     coverUrl = coverUrl,
     source = source,
     code = code,

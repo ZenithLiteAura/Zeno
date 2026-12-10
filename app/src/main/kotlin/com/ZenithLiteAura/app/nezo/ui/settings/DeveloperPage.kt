@@ -53,6 +53,11 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import com.ZenithLiteAura.app.nezo.ui.common.OptionCardGap
+import com.ZenithLiteAura.app.nezo.ui.common.OptionCardRow
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.width
+import com.ZenithLiteAura.app.nezo.ui.settings.SettingsNavRow
 
 private val ANNOUNCE_LEVELS = listOf(
     "info" to "info · 通知",
@@ -185,12 +190,6 @@ fun DeveloperPage(
                         onToast("已重置公告已读")
                     },
                 )
-                SettingsActionRow(
-                    icon = MiuixIcons.Download,
-                    title = "立即弹出公告",
-                    value = "线上",
-                    onClick = { previewOnline() },
-                )
             }
         }
 
@@ -198,31 +197,30 @@ fun DeveloperPage(
         item(key = "publish") {
             SettingsGroup("发布公告") {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    TextField(
-                        value = token,
-                        onValueChange = { token = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { focus ->
-                                // 失焦自动保存（也可点下面的「保存」）
-                                if (!focus.isFocused) DevTools.saveToken(context, token)
-                            },
-                        label = "GitHub Token（只存在本机）",
-                        useLabelAsPlaceholder = true,
-                        singleLine = true,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
+                    // Token 输入框和保存按钮同一行：按钮不再孤零零占一行
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextField(
+                            value = token,
+                            onValueChange = { token = it },
+                            modifier = Modifier
+                                .weight(1f)
+                                .onFocusChanged { focus ->
+                                    // 失焦也自动保存
+                                    if (!focus.isFocused) DevTools.saveToken(context, token)
+                                },
+                            label = "GitHub Token",
+                            useLabelAsPlaceholder = true,
+                            singleLine = true,
+                        )
+                        Spacer(Modifier.width(8.dp))
                         TextButton(
-                            text = "保存 Token",
+                            text = "保存",
                             onClick = {
                                 DevTools.saveToken(context, token)
                                 onToast("Token 已保存到本机")
                             },
                             minWidth = 0.dp,
-                            minHeight = 36.dp,
+                            minHeight = 40.dp,
                             textStyle = MiuixTheme.textStyles.footnote1,
                             colors = ButtonDefaults.textButtonColors(
                                 color = cs.secondaryContainer,
@@ -240,7 +238,8 @@ fun DeveloperPage(
                         singleLine = true,
                     )
                     Spacer(Modifier.height(8.dp))
-                    SettingsActionRow(
+                    // 带右箭头，明示「点了会弹选择窗」
+                    SettingsNavRow(
                         icon = MiuixIcons.Tune,
                         title = "级别",
                         value = ANNOUNCE_LEVELS.firstOrNull { it.first == annLevel }?.second ?: annLevel,
@@ -309,7 +308,7 @@ fun DeveloperPage(
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(
-                            text = "生成 JSON 并复制",
+                            text = "生成 JSON",
                             onClick = {
                                 actions.copyText(buildJson())
                                 onToast("公告 JSON 已复制")
@@ -554,18 +553,23 @@ fun DeveloperPage(
         OverlayDialog(
             show = true,
             title = "公告级别",
+            summary = "决定公告弹窗的样式与倒计时",
+            maxWidth = 400.dp,
             onDismissRequest = { levelPickerOpen = false },
         ) {
             Column {
                 ANNOUNCE_LEVELS.forEach { option ->
-                    SettingsOptionRow(
-                        title = option.second,
+                    OptionCardRow(
+                        title = option.second.substringAfter("·").trim(),
+                        subtitle = option.first,
+                        badge = option.first.take(1).uppercase(),
                         selected = annLevel == option.first,
                         onClick = {
                             annLevel = option.first
                             levelPickerOpen = false
                         },
                     )
+                    Spacer(Modifier.height(OptionCardGap))
                 }
             }
         }

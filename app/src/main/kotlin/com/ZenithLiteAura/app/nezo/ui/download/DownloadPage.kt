@@ -1,8 +1,20 @@
 package com.ZenithLiteAura.app.nezo.ui.download
 
+import androidx.compose.ui.graphics.Brush
+
+import androidx.compose.animation.core.animateFloatAsState
+import kotlinx.coroutines.launch
+
+import androidx.compose.animation.core.tween
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,10 +23,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,12 +39,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +62,8 @@ import com.ZenithLiteAura.app.nezo.data.DownloadController
 import com.ZenithLiteAura.app.nezo.data.DownloadWorkUi
 import com.ZenithLiteAura.app.nezo.ui.NestSize
 import com.ZenithLiteAura.app.nezo.ui.UiActions
+import com.ZenithLiteAura.app.nezo.ui.common.OptionCardGap
+import com.ZenithLiteAura.app.nezo.ui.common.OptionCardRow
 import com.ZenithLiteAura.app.nezo.ui.common.RemoteImage
 import com.ZenithLiteAura.app.nezo.ui.formatBytes
 import com.ZenithLiteAura.app.nezo.ui.pageContentPadding
@@ -55,9 +81,12 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.icon.extended.Clear
+import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Download
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -173,10 +202,22 @@ fun DownloadPage(
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 // 第一行：输入框 + 行内「清除」
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val focusRequester = remember { FocusRequester() }
+                    val keyboard = LocalSoftwareKeyboardController.current
                     TextField(
                         value = input,
                         onValueChange = { input = it },
-                        modifier = Modifier.weight(1f),
+                        // LazyColumn 里点击容易被滚动容器吞掉，显式请求焦点才能稳定唤起键盘
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(focusRequester)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                focusRequester.requestFocus()
+                                keyboard?.show()
+                            },
                         label = "粘贴作品链接或分享文案",
                         useLabelAsPlaceholder = true,
                         singleLine = true,
@@ -379,23 +420,28 @@ fun DownloadPage(
         }
     }
 
-    // 命名规则选择（Nexio 风格：行 → 弹层单选）
+    // 命名规则选择（和清晰度弹窗同一套卡片样式）
     if (showNamingPicker) {
         OverlayDialog(
             show = true,
             title = "命名规则",
+            summary = "用于 ZIP 与存储文件名",
+            maxWidth = 400.dp,
             onDismissRequest = { showNamingPicker = false },
         ) {
             Column {
                 NAMING_OPTIONS.forEach { option ->
-                    SettingsOptionRow(
+                    OptionCardRow(
+                        badge = option.first,
                         title = option.second,
+                        subtitle = namingExample(option.first),
                         selected = settings.zipNamingRule == option.first,
                         onClick = {
                             actions.updateSettings { it.copy(zipNamingRule = option.first) }
                             showNamingPicker = false
                         },
                     )
+                    Spacer(Modifier.height(OptionCardGap))
                 }
             }
         }
@@ -404,50 +450,98 @@ fun DownloadPage(
     // 清晰度选择：选项来自 work.qualities；选中后 controller 内部改用该项 url
     if (showQualityPicker) {
         val qualities = work?.qualities.orEmpty()
+        val current = work?.selectedQuality?.ifBlank { work?.videoQuality }.orEmpty()
         OverlayDialog(
             show = true,
             title = "清晰度",
+            summary = if (qualities.isEmpty()) "" else "共 ${qualities.size} 档 · 默认选最高",
+            maxWidth = 400.dp,
             onDismissRequest = { showQualityPicker = false },
         ) {
             Column {
                 if (qualities.isEmpty()) {
-                    SettingsOptionRow(
-                        title = (work?.selectedQuality?.ifBlank { work?.videoQuality } ?: "").ifBlank { "默认" },
+                    QualityOptionRow(
+                        label = current.ifBlank { "默认" },
+                        subtitle = "平台未返回可选档位",
                         selected = true,
                         onClick = { showQualityPicker = false },
                     )
                 } else {
                     qualities.forEach { quality ->
-                        SettingsOptionRow(
-                            title = qualityLabel(quality),
+                        QualityOptionRow(
+                            label = quality.label,
+                            subtitle = qualitySubtitle(quality),
                             selected = quality.label == work?.selectedQuality,
                             onClick = {
                                 controller.selectQuality(quality.label)
                                 showQualityPicker = false
                             },
                         )
+                        Spacer(Modifier.height(OptionCardGap))
                     }
-                }
-                if (qualities.size <= 1) {
-                    Text(
-                        text = "平台仅返回该清晰度",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
                 }
             }
         }
     }
 }
 
-/** 清晰度选项文案：label + 体积 + 水印标记。 */
-private fun qualityLabel(quality: MediaQuality): String = buildString {
-    append(quality.label)
-    val size = formatBytes(quality.size)
-    if (size.isNotBlank()) append(" · ").append(size)
-    if (quality.watermark) append(" · 带水印")
+/** 清晰度选项：复用 [OptionCardRow]，徽章用分辨率、标题用等级名。 */
+@Composable
+private fun QualityOptionRow(
+    label: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    // 徽章上只写数字（1080 / 4K / 720），太长会挤
+    val badge = label.removeSuffix("p").let { if (it == "2160") "4K" else it }
+    OptionCardRow(
+        badge = badge,
+        title = qualityTierName(label),
+        subtitle = subtitle,
+        selected = selected,
+        onClick = onClick,
+    )
 }
+
+/** 分辨率 → 常见等级名。 */
+private fun qualityTierName(label: String): String {
+    val h = label.removeSuffix("p").toIntOrNull() ?: return label
+    return when {
+        h >= 2160 -> "超清 4K"
+        h >= 1440 -> "2K"
+        h >= 1080 -> "全高清"
+        h >= 720 -> "高清"
+        h >= 480 -> "标清"
+        else -> "流畅"
+    }
+}
+
+/** 副标题：分辨率 + 体积（有的话）。 */
+private fun qualitySubtitle(quality: MediaQuality): String = buildString {
+    commonResolution(quality.label)?.let { append(it) }
+    val size = formatBytes(quality.size)
+    if (size.isNotBlank()) {
+        if (isNotEmpty()) append(" · ")
+        // 体积是按码率×时长算的近似值，前面标「约」
+        append("约 ").append(size)
+    }
+}
+
+/** 常见档位给标准分辨率（480p 按 16:9 算出来是 853，显示成 854 更顺眼）。 */
+private fun commonResolution(label: String): String? =
+    when (label.removeSuffix("p")) {
+        "2160" -> "3840×2160"
+        "1440" -> "2560×1440"
+        "1080" -> "1920×1080"
+        "720" -> "1280×720"
+        "480" -> "854×480"
+        "360" -> "640×360"
+        else -> {
+            val h = label.removeSuffix("p").toIntOrNull() ?: return null
+            if (h <= 0) null else "${h * 16 / 9}×$h"
+        }
+    }
 
 @Composable
 private fun WorkCard(
@@ -475,15 +569,68 @@ private fun WorkCard(
     }
     val namingLabel = NAMING_OPTIONS.firstOrNull { it.first == namingRule }?.second ?: "序号_标题"
 
+    // 封面全屏查看
+    var showCover by remember(work.coverUrl) { mutableStateOf(false) }
+
     Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-        RemoteImage(
-            url = work.coverUrl,
-            contentDescription = work.title,
+        // 封面 + 右上角放大按钮：按钮做成半透明圆角玻璃块，压在图上不抢视觉
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(20.dp)),
-        )
+                .aspectRatio(16f / 9f),
+        ) {
+            RemoteImage(
+                url = work.coverUrl,
+                contentDescription = work.title,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(20.dp)),
+            )
+            if (work.coverUrl.isNotBlank()) {
+                // 右上角暗角：封面常自带亮色角标（如 B站 的 4K 黄块），
+                // 铺一层从右上角渐隐的深色，保证放大镜在任意封面上都看得清
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(width = 104.dp, height = 80.dp)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f),
+                                    androidx.compose.ui.graphics.Color.Transparent,
+                                ),
+                                center = androidx.compose.ui.geometry.Offset(120f, 0f),
+                                radius = 170f,
+                            ),
+                        ),
+                )
+                // 命中区 44dp（比视觉尺寸大一圈，避免点不准）
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp)
+                        .size(44.dp)
+                        .clickable { showCover = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            // 白底不透明：和 App 里的浅色按钮同一语言，也不会被封面吃掉
+                            .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.94f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Search,
+                            contentDescription = "查看大图",
+                            modifier = Modifier.size(17.dp),
+                            tint = androidx.compose.ui.graphics.Color(0xFF1A1A1A),
+                        )
+                    }
+                }
+            }
+        }
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text(
                 text = work.title.ifBlank { "（无标题作品）" },
@@ -529,14 +676,6 @@ private fun WorkCard(
                     value = effectiveQuality.ifBlank { "默认" },
                     onClick = onQualityClick,
                 )
-                if (work.qualities.size <= 1) {
-                    Text(
-                        text = "平台仅返回该清晰度",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = cs.onSurfaceVariantSummary.copy(alpha = 0.7f),
-                        modifier = Modifier.padding(start = 2.dp, bottom = 4.dp),
-                    )
-                }
             }
 
             Spacer(Modifier.height(8.dp))
@@ -555,6 +694,163 @@ private fun WorkCard(
                 onClick = { if (isImage) onImagesOneByOne() else onVideo() },
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+
+    // 封面全屏查看：半透明背景 + 可缩放拖动 + 进出场动画
+    if (showCover) {
+        CoverViewer(
+            url = work.coverUrl,
+            contentDescription = work.title,
+            onDismiss = { showCover = false },
+        )
+    }
+}
+
+/**
+ * 封面大图查看器。
+ *
+ * - 背景半透明黑，点空白处或右上角关闭
+ * - 双指缩放（1x~5x）、放大后可单指拖动，松手越界会回弹
+ * - 进场：背景淡入 + 图片从 0.9 缩放弹出；退场反向
+ */
+@Composable
+private fun CoverViewer(
+    url: String,
+    contentDescription: String?,
+    onDismiss: () -> Unit,
+) {
+    // 进出场动画
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+    val progress by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "coverFade",
+    )
+
+    // 缩放/位移状态：用 Animatable 才能让双击有过渡，手势时用 snapTo 即时跟手
+    val scaleAnim = remember { androidx.compose.animation.core.Animatable(1f) }
+    val offsetXAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+    val offsetYAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = rememberCoroutineScope()
+
+    /**
+     * 关闭：直接把控制权交回调用方。
+     *
+     * 之前这里先置 visible=false 再 delay(200) 才 onDismiss，
+     * 结果单击关闭经常不生效（协程在 Dialog 重组时被取消）。
+     * 退场动画改由 Dialog 自身处理，不再自己拖时间。
+     */
+    fun dismiss() {
+        onDismiss()
+    }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { dismiss() },
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.94f * progress)),
+        ) {
+            // 图片本体：手势作用在它上面
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scope.launch {
+                                val newScale = (scaleAnim.value * zoom).coerceIn(1f, 5f)
+                                scaleAnim.snapTo(newScale)
+                                if (newScale > 1f) {
+                                    // 放大后才允许拖动，并按缩放比例限制边界
+                                    val maxX = (size.width * (newScale - 1f)) / 2f
+                                    val maxY = (size.height * (newScale - 1f)) / 2f
+                                    offsetXAnim.snapTo((offsetXAnim.value + pan.x).coerceIn(-maxX, maxX))
+                                    offsetYAnim.snapTo((offsetYAnim.value + pan.y).coerceIn(-maxY, maxY))
+                                } else {
+                                    // 回到 1x 时归位
+                                    offsetXAnim.snapTo(0f)
+                                    offsetYAnim.snapTo(0f)
+                                }
+                            }
+                        }
+                    }
+                    // 单击 / 双击。单击关闭：图片容器铺满全屏，
+                    // 点「空白处」其实点在它身上，光靠外层 clickable 收不到事件。
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { dismiss() },
+                            onDoubleTap = {
+                                scope.launch {
+                                    val spec = androidx.compose.animation.core.tween<Float>(
+                                        durationMillis = 260,
+                                        easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                                    )
+                                    if (scaleAnim.value > 1.01f) {
+                                        // 复位：缩放和位移一起回到起始
+                                        kotlinx.coroutines.coroutineScope {
+                                            launch { scaleAnim.animateTo(1f, spec) }
+                                            launch { offsetXAnim.animateTo(0f, spec) }
+                                            launch { offsetYAnim.animateTo(0f, spec) }
+                                        }
+                                    } else {
+                                        scaleAnim.animateTo(2.5f, spec)
+                                    }
+                                }
+                            },
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                RemoteImage(
+                    url = url,
+                    contentDescription = contentDescription,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    // 全屏查看不要灰底，否则半透明遮罩会被垫成浅灰
+                    placeholderColor = androidx.compose.ui.graphics.Color.Transparent,
+                    modifier = Modifier
+                        // 限高 + 限宽：横图不撑满屏、竖图也不溢出
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.82f)
+                        .graphicsLayer {
+                            // 进场时从 0.9 弹出
+                            val enter = 0.9f + 0.1f * progress
+                            scaleX = scaleAnim.value * enter
+                            scaleY = scaleAnim.value * enter
+                            translationX = offsetXAnim.value
+                            translationY = offsetYAnim.value
+                            alpha = progress
+                        },
+                )
+            }
+
+            // 右上角关闭：白底 + 深色叉 + 投影，和缩略图上的放大镜同一套造型，
+            // 半透明白圈在深色背景上太糊，看不出是个按钮
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(16.dp)
+                    .size(38.dp)
+                    .shadow(elevation = 6.dp, shape = RoundedCornerShape(19.dp))
+                    .clip(RoundedCornerShape(19.dp))
+                    .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.94f * progress))
+                    .clickable { dismiss() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = MiuixIcons.Close,
+                    contentDescription = "关闭",
+                    modifier = Modifier.size(19.dp),
+                    tint = androidx.compose.ui.graphics.Color(0xFF1A1A1A).copy(alpha = progress),
+                )
+            }
         }
     }
 }
@@ -603,3 +899,11 @@ private fun readClipboard(context: Context): String? = runCatching {
     if (clip.itemCount == 0) return null
     clip.getItemAt(0).coerceToText(context)?.toString()
 }.getOrNull()
+/** 命名规则 → 文件名示例（弹窗里给用户直观感受）。 */
+private fun namingExample(rule: String): String = when (rule) {
+    "1" -> "01_作品标题"
+    "2" -> "作品标题_1080p"
+    "3" -> "作品标题"
+    "4" -> "01"
+    else -> "01_作品标题"
+}

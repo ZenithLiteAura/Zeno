@@ -118,7 +118,11 @@ def probe(url, cookie_path="", cookies_from_browser=""):
                         "height": fmt.get("height") or 0,
                         "vcodec": fmt.get("vcodec") or "",
                         "acodec": fmt.get("acodec") or "",
+                        # filesize 常为空；filesize_approx 是 yt-dlp 的估算值，两者都带上
                         "filesize": fmt.get("filesize") or 0,
+                        "filesizeApprox": fmt.get("filesize_approx") or 0,
+                        # 总码率（kbps），用来在两者都缺失时按 时长×码率 估算体积
+                        "tbr": fmt.get("tbr") or 0,
                         "url": fmt.get("url"),
                     }
                 )

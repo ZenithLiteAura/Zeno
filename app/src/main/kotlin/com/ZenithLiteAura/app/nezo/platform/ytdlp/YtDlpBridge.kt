@@ -166,6 +166,8 @@ object YtDlpBridge {
                 vcodec = f.get("vcodec")?.asString.orEmpty(),
                 acodec = f.get("acodec")?.asString.orEmpty(),
                 filesize = f.get("filesize")?.asLong ?: 0L,
+                filesizeApprox = f.get("filesizeApprox")?.asLong ?: 0L,
+                tbr = f.get("tbr")?.asDouble ?: 0.0,
             )
         }.orEmpty()
 
@@ -213,6 +215,10 @@ data class YtDlpFormat(
     val vcodec: String,
     val acodec: String,
     val filesize: Long,
+    /** yt-dlp 给的估算体积（filesize 为空时用） */
+    val filesizeApprox: Long = 0,
+    /** 总码率 kbps；两者都缺失时按 时长 × 码率 估算 */
+    val tbr: Double = 0.0,
 )
 
 data class YtDlpWork(
